@@ -6,7 +6,7 @@ api/openapi_spec.py — 自动生成 OpenAPI 3.0.3 规范
   - 仅覆盖 Agent 最常用的 10 个核心端点
   - 可供 /api/v1/openapi.json 或 /api/v1/docs 端点直接返回
 
-覆盖端点:
+Curated 端点（手写，带完整 schema / 错误码 / 示例）:
   1. POST /api/v1/agent/setup       — Agent 一键入驻（无认证）
   2. POST /api/v1/audit             — 安全扫描（无认证/可选认证）
   3. POST /api/v1/prompt-check      — Prompt 检测（无认证）
@@ -17,11 +17,24 @@ api/openapi_spec.py — 自动生成 OpenAPI 3.0.3 规范
   8. GET  /api/v1/identity/agents   — Agent 列表
   9. POST /api/v1/identity/register — 注册 Agent（需认证）
   10. GET /api/v1/billing/plans     — 套餐列表
+
+运行时端点（自动并入，与上面 curated 合并输出）:
+  api/openapi_runtime_paths.json 是 scripts/gen_openapi_spec.py 用进程内探针
+  直调 do_GET/do_POST 探出来的真实路由清单。get_openapi_spec() 把它并进来，
+  于是契约 = curated（完整 schema）∪ runtime（最小 schema）。
+
+  这样做的起因是实测：契约原本只有手工 10 条，运行时却命中 100+ 条 —— 九成
+  端点对智能体不可发现。再手抄一次只是把同步负担往后推，所以改成让契约当
+  实现的投影：新增路由跑一次生成器即可进 spec，curated 与 runtime 冲突时
+  curated 优先。
 """
 
 # 版本号唯一事实源：api/server.py 的 API_VERSION（受 scripts/sync_version.py 门禁）。
 # 不在此处再写一个字面量——下面 HealthResponse 的示例值就是靠这种方式消除漂移的，
 # 复制一份版本号等于复制一个将来必然过期的副本。
+import json  # noqa: E402
+import os  # noqa: E402
+
 from api.server import API_VERSION  # noqa: E402
 
 # ══════════════════════════════════════════════
@@ -57,6 +70,126 @@ _REF_ERROR = {"$ref": "#/components/schemas/Error"}
 # 需要认证的安全声明
 _SECURITY_BEARER = [{"BearerAuth": []}]
 
+# 运行时路由清单（scripts/gen_openapi_spec.py 探运行时生成）
+_RUNTIME_MANIFEST = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "openapi_runtime_paths.json")
+_RUNTIME_CACHE: dict | None = None
+
+_RUNTIME_TAG_DESC = {
+    "eco-support": "Agent 生态支持体系：记忆扫描 / 策略包 / 红队探针 / 置信度晋升 / 规则衰减",
+    "connectors": "海外平台接入与 Agent 基础设施开源扫描",
+    "personal-agent": "个人 Agent 治理层与平台注册表",
+    "trust": "Trust API 认证与信任评分",
+    "ecosystem": "Agent 生态 API（模块注册 / 责任链 / 证据包 / 榜单）",
+}
+
+
+def _runtime_manifest() -> dict | None:
+    """读运行时路由清单；读不到就返回 None（契约退化成 curated 单份真相，不炸）。"""
+    global _RUNTIME_CACHE
+    if _RUNTIME_CACHE is None:
+        try:
+            with open(_RUNTIME_MANIFEST, encoding="utf-8") as f:
+                data = json.load(f)
+            data = data if data.get("routes") else None
+        except Exception:  # noqa: BLE001 —— 清单缺失不该让 /openapi.json 500
+            data = None
+        _RUNTIME_CACHE = data
+    return _RUNTIME_CACHE
+
+
+def _apply_request_bodies(spec: dict) -> dict:
+    """把生态请求体声明表并进契约（第三层：只补 requestBody）。
+
+    运行时探针按空 body 探路由，只能反推**响应** —— 于是
+    ``/api/v1/attestations/from-scan`` 这类"接入时最先要调"的端点，在
+    ``/openapi.json`` 里写着"请求体未声明"，外部 agent 不知道字段名必然 400。
+
+    ``api/ecosystem_request_bodies.py`` 就是补这一层的声明表，每个字段都能在
+    handler 源码里回查到字面量（``tests/test_ecosystem_request_contract.py`` 负责验）。
+
+    **只对已存在的 path+verb 注入**：声明表里如果写了运行时不存在的东西，
+    这里静默跳过而不是凭空造一条路由 —— phantom 由契约测试单独抓，不靠这里兜底。
+    """
+    try:
+        from api.ecosystem_request_bodies import as_openapi_request_bodies
+    except ImportError:  # 允许以脚本方式从仓库根外直接跑
+        return spec
+    paths = spec.get("paths") or {}
+    injected = 0
+    for path, verbs in as_openapi_request_bodies().items():
+        item = paths.get(path)
+        if not isinstance(item, dict):
+            continue
+        for verb, rb in verbs.items():
+            op = item.get(verb)
+            if isinstance(op, dict) and not op.get("requestBody"):
+                op["requestBody"] = rb
+                op["x-aishield-request-body-source"] = "declared"
+                injected += 1
+    spec.setdefault("x-aishield-request-bodies-injected", injected)
+    return spec
+
+
+def _merge_runtime_paths(spec: dict) -> dict:
+    """把运行时探得的路径并进契约：**curated 优先**。
+
+    优先级必须写死，否则手工写好的 schema / 错误码 / 示例会被自动产物冲掉 ——
+    质量分层是 curated（完整 schema）在上，runtime（最小 schema）在下，合并只是
+    补**缺口**，不是替换。
+
+    这条改动的由来（2026-10-03 一手实测）：契约原本是纯手工 10 条，而运行时实
+    测命中 110+ 条，103 条对智能体不可发现。手工再抄 103 条是表面工作（加第
+    104 条又回到原点），所以让契约成为**实现的投影**：清单由
+    scripts/gen_openapi_spec.py 探运行时生成，这里只负责并进来。
+    """
+    man = _runtime_manifest()
+    if not man:
+        return spec
+    paths = spec.setdefault("paths", {})
+    for route in man.get("routes", []):
+        item = paths.get(route["path"])
+        if item is None:
+            item = {}
+            paths[route["path"]] = item
+        verbs = sorted(o["verb"] for o in route["operations"])
+        oids = route.get("operation_ids") or []
+        for i, op in enumerate(route["operations"]):
+            verb = op["verb"]
+            if verb in item:
+                continue
+            oid = oids[i] if i < len(oids) else f"{verb}{route['path']}"
+            item[verb] = {
+                "operationId": oid,
+                "tags": [route.get("tag") or "runtime"],
+                "summary": op.get("summary") or verb.upper(),
+                "description": (
+                    "本端点由运行时探针自动登记（清单：api/openapi_runtime_paths.json），"
+                    "schema 由真实响应反推，非手工编写。"
+                ),
+                "responses": {
+                    "200": {
+                        "description": op.get("status") or 200,
+                        "content": {
+                            "application/json": {
+                                "schema": op.get("schema") or {"type": "object"},
+                            }
+                        },
+                    }
+                },
+                "x-aishield-generated": True,
+                "x-aishield-probe-status": op.get("status"),
+            }
+    tags = spec.setdefault("tags", [])
+    have = {t.get("name") for t in tags}
+    for t in {r.get("tag") for r in man.get("routes", [])}:
+        if t and t not in have:
+            tags.append({
+                "name": t,
+                "description": _RUNTIME_TAG_DESC.get(t, "运行时自动登记的端点"),
+            })
+    return spec
+
 
 def get_openapi_spec():
     """
@@ -65,11 +198,11 @@ def get_openapi_spec():
     Returns:
         dict: OpenAPI 3.0.3 JSON 规范
     """
-    return {
+    spec = {
         "openapi": "3.0.3",
         "info": {
             "title": "AIShield API",
-            "version": "4.8.3",
+            "version": "4.11.0",
             "description": (
                 "AI Agent Security & Trust Platform — Agent-First API\n\n"
                 "AIShield 为 AI Agent 提供一站式安全能力：安全扫描、Prompt 注入检测、\n"
@@ -307,8 +440,8 @@ def get_openapi_spec():
                             "properties": {
                                 "did": {
                                     "type": "string",
-                                    "description": "去中心化身份标识",
-                                    "example": "did:aishield:a1b2c3d4e5f6",
+                                    "description": "去中心化身份标识（did:key 自认证身份）",
+                                    "example": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
                                 },
                                 "name": {
                                     "type": "string",
@@ -488,9 +621,14 @@ def get_openapi_spec():
                         },
                         "owner": {
                             "type": "string",
-                            "description": "所有者标识",
+                            "description": "所有者标识（必须与该注册凭据签发的 owner 一致）",
+                        },
+                        "registration_token": {
+                            "type": "string",
+                            "description": "一次性注册凭据（先调 POST /api/v1/identity/registration-token 领取）",
                         },
                     },
+                    "required": ["name", "owner", "registration_token"],
                 },
             },
         },
@@ -860,6 +998,49 @@ def get_openapi_spec():
                 },
             },
 
+            # ── 11. GET /api/v1/identity/backend — 身份签名后端自省 ──
+            "/api/v1/identity/backend": {
+                "get": {
+                    "operationId": "identityBackend",
+                    "tags": ["Ecosystem"],
+                    "summary": "身份/意图签名后端自省",
+                    "description": (
+                        "返回「身份与意图签名的密码学后端」事实：是否为 Ed25519 非对称、"
+                        "JWKS 是否 ready、若不 ready 的原因。用于区分「探不到后端」与"
+                        "「探到被静默降级成 hmac-sha256」—— 后者曾在 2026-10-05 导致"
+                        "生产 L1 可移植身份 / L3 意图授权签不出可被第三方验证的凭证。"
+                    ),
+                    "security": [],
+                    "responses": {
+                        "200": {
+                            "description": "后端事实",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "signing_backend": {
+                                                "type": "string",
+                                                "description": "ed25519 / hmac-sha256 / unknown",
+                                                "example": "ed25519",
+                                            },
+                                            "identity_ready": {
+                                                "type": ["boolean", "null"],
+                                                "example": True,
+                                            },
+                                            "identity_reason": {
+                                                "type": ["string", "null"],
+                                                "example": None,
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+
             # ── 8. GET /api/v1/identity/agents — Agent 列表 ──
             "/api/v1/identity/agents": {
                 "get": {
@@ -916,11 +1097,16 @@ def get_openapi_spec():
                 "post": {
                     "operationId": "registerAgent",
                     "tags": ["Agent Onboarding"],
-                    "summary": "注册 Agent（需认证）",
+                    "summary": "注册 Agent（需注册凭据）",
                     "description": (
-                        "通过标准流程注册新的 Agent。需要 API Key 认证。\n\n"
-                        "如需无认证一键入驻，请使用 `POST /api/v1/agent/setup`。"
+                        "通过标准流程注册新的 Agent，必须先领取一枚绑定 owner 的注册"
+                        "凭据（`POST /api/v1/identity/registration-token`），凭据一次性消费。\n\n"
+                        "归属与注销闭环：注册成功时一并返回 ``revoke_token``（明文仅此一次），"
+                        "配合 `DELETE /api/v1/identity/agents/{did}`（需 owner 或该撤销码）"
+                        "才能摘掉身份锚点 —— 没有凭据就没有写入，没有归属就没有回收。\n\n"
+                        "如需无凭据一键入驻，请使用 `POST /api/v1/agent/setup`。"
                     ),
+                    "security": [{"apiKey": []}],
                     "requestBody": {
                         "required": True,
                         "content": {
@@ -930,6 +1116,7 @@ def get_openapi_spec():
                                     "name": "MyAgent",
                                     "capabilities": ["scan", "audit"],
                                     "owner": "team-alpha",
+                                    "registration_token": "rt_...",
                                 },
                             },
                         },
@@ -1023,3 +1210,7 @@ def get_openapi_spec():
             },
         },
     }
+
+    _merge_runtime_paths(spec)
+    _apply_request_bodies(spec)
+    return spec

@@ -19,6 +19,7 @@ import time
 import uuid
 import threading
 import re
+import importlib.util
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.parse import urlparse, parse_qs
@@ -47,7 +48,7 @@ from trust_api import generate_attestation, verify_attestation, list_attestation
 # mcp.json 已是 "4.8.3"——用户按 /health 的版本去查文档，查到的永远是旧版。
 # 现在收敛为一个常量，由 scripts/sync_version.py 门禁约束；新增任何
 # "用户能读到的版本"都必须引用它，不得再写字面量。
-API_VERSION = "4.8.3"
+API_VERSION = "4.11.0"
 
 # ── Eco Dispatcher ──
 try:
@@ -80,22 +81,10 @@ TZ = timezone(timedelta(hours=8))
 _lock = threading.Lock()
 
 
-def _load_json(path, default=None):
-    if default is None:
-        default = {}
-    if os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return default
-    return default
-
-
-def _save_json(path, data):
-    with _lock:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+# 运行时状态持久化统一走 api/state_store（原子写 + 损坏自愈 + 目录锁）。
+# 取代原先直接 open 覆盖写活文件（无原子性，kill -9 会留下半截 JSON 卡死启动）。
+# 见 H1/S3 地基加固。函数签名保持不变，调用方无需改动。
+from api.state_store import save_json as _save_json, load_json as _load_json
 
 
 # 部署元信息：由 deploy-named-tunnel.sh 在每次 git reset 之后写入仓库根目录。
@@ -115,6 +104,35 @@ _DEPLOY_META = _load_json(DEPLOY_META_FILE, {})
 # git 回退结果缓存：只在首次命中时查一次，避免每次 health 请求都 fork 子进程。
 # 部署脚本每次部署都会重写 .deploy_meta.json，正常情况下根本走不到这个分支。
 _git_meta_fallback = {}
+
+
+def _identity_backend_fact() -> dict:
+    """把「身份/意图签名到底是不是 Ed25519」变成一条可查事实。
+
+    为什么要为一条 health 字段写这么长的注释：2026-10-05 发现线上 JWKS 是
+    ``keys=[] ready=false``，根因是**运行环境没装 cryptography**，
+    eco/crypto_sign.py 静默降级成 hmac-sha256。而本机与 CI 都装了，
+    于是 1865 个测试、148 条契约路由全绿 —— 绿的是代码，不是生产。
+
+    这条字段就是给这种分裂装的一个探头：以后再出现「代码没问题但生产是死的」，
+    ``curl /api/v1/health | jq .signing_backend`` 第一眼就能看见。
+    """
+    try:
+        from eco import crypto_sign as _cs
+        from eco import verifiable_identity as _vi
+        return {
+            "signing_backend": _cs.backend(),
+            "identity_ready": bool(_vi.jwks().get("ready")),
+            # 后端与身份是否 ready 不一致时（例如后端已是 ed25519 但密钥环里
+            # .active 还是 hmac），即便件两侧也都在，仍要给出可定位的成因。
+            "identity_reason": (_vi.jwks().get("reason")
+                                if not _vi.jwks().get("ready") else None),
+        }
+    except Exception:                                   # noqa: BLE001
+        # health 本身绝不能因为身份探针而 500 —— 探针失败就报 unknown，
+        # 让「探不到」和「探到 HMAC」区分开，别把两者混成同一种「似乎没事」。
+        return {"signing_backend": "unknown", "identity_ready": None,
+                "identity_reason": "身份探针异常，未能确定后端"}
 
 
 def _git_meta():
@@ -401,12 +419,69 @@ class AIShieldHandler(BaseHTTPRequestHandler):
             self.wfile = _real_wfile
             self.end_headers = _orig_end_headers
 
+    def do_DELETE(self):
+        """DELETE 分发（2026-10-03 随身份注销闭环新增）。
+
+        BaseHTTPRequestHandler 默认对未实现的方法回 501 —— 也就是说"加了
+        DELETE 路由但忘了实现 do_DELETE"根本不可能悄悄发生，客户端立刻吃 501。
+        这里只转发到生态 API 的 delete 入口：能跑通说明端点真在，跑不通（501/404）
+        就是没接线，两者都不该被当成绿。
+        """
+        parsed = urlparse(self.path)
+        path = parsed.path
+        try:
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) \
+                if (self.headers.get("Content-Length") or "0") != "0" else b""
+        except (OSError, ValueError, TypeError):
+            body = b""
+        data = {}
+        if body:
+            try:
+                loaded = json.loads(body.decode("utf-8", "replace"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except (ValueError, UnicodeDecodeError):
+                data = {}
+        query = parse_qs(parsed.query)
+        try:
+            from api import ecosystem_api
+            payload, status = ecosystem_api.handle_delete(path, query)
+        except Exception as exc:  # noqa: BLE001
+            self._send_json({"error": f"DELETE handler failed: {type(exc).__name__}: {exc}"}, 500)
+            return
+        self._send_json(payload, status)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
 
+        # ── 标准发现路径：/.well-known/jwks.json（RFC 7517 公钥发现）──
+        # 第三方按 IETF 约定会去根路径找公钥；只发 /api/v1/identity/jwks
+        # 等于让"别家验不了我"。两条路径同一个数据源。
+        if path == "/.well-known/jwks.json":
+            try:
+                from eco import verifiable_identity as vi
+                self._send_json(vi.jwks(), 200)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            return
+
+        # ── 身份签名后端自省（S5 地基加固 2026-10-16）──
+        # 把「签名后端到底是 Ed25519 还是被静默降级成 hmac-sha256」变成一条
+        # 可独立查询的事实端点（health 里已有同款字段，这里拆出来便于单独探测 /
+        # 监控告警）。2026-10-05 线上 JWKS 一度 keys=[] ready=false，根因就是
+        # 生产没装 cryptography 而静默降级；这条端点让探针第一眼就能区分
+        # 「探不到后端」与「探到 HMAC」。
+        if path == "/api/v1/identity/backend":
+            try:
+                self._send_json(_identity_backend_fact(), 200)
+            except Exception as e:                       # noqa: BLE001
+                self._send_json({"error": str(e)}, 500)
+            return
+
         # ── Trust API (P1): 认证/信任评分/注册中心/Agent Card ──
         if (path.startswith("/api/v1/trust") or path.startswith("/api/v1/registry")
+                or path.startswith("/api/v1/attestations") or path == "/api/v1/digest"
                 or path == "/.well-known/agent-card.json"):
             try:
                 import trust_api
@@ -422,7 +497,9 @@ class AIShieldHandler(BaseHTTPRequestHandler):
                 or path.startswith("/api/v1/specialist") or path.startswith("/api/v1/chain")
                 or path.startswith("/api/v1/identity") or path.startswith("/api/v1/protocol")
                 or path.startswith("/api/v1/leaderboard") or path.startswith("/api/v1/contributors")
-                or path.startswith("/api/v1/sandbox/backend")):
+                or path.startswith("/api/v1/sandbox/backend")
+                or path.startswith("/api/v1/evidence") or path.startswith("/api/v1/ship-gate")
+                or path.startswith("/api/v1/intent")):  # L3 意图授权（见 tests/test_server_prefix_gate.py）
             try:
                 import ecosystem_api
                 payload, status = ecosystem_api.handle_get(path, parsed.query)
@@ -453,6 +530,57 @@ class AIShieldHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
             _record_usage("connectors-api", self.client_address[0])
+            return
+
+        # ── Ecosystem Support API (2026-09-30 战略转向): Agent 生态支持体系 5 硬骨头模块 ──
+        # Agent Memory 深度扫描 / Policy Pack / Red-team probe / confidence 晋升 / rule decay
+        if path.startswith("/api/v1/eco-support"):
+            try:
+                import ecosystem_support_api
+                payload, status = ecosystem_support_api.handle_get(path, parsed.query)
+                self._send_json(payload, status)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            _record_usage("eco-support-api", self.client_address[0])
+            return
+
+        # ── Billing（套餐）：agent card 已挂 GET /api/v1/billing/plans，2026-10-03 补接线 ──
+        if path.startswith("/api/v1/billing"):
+            try:
+                from eco import payment
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"error": str(e)}, 500)
+                return
+            if path != "/api/v1/billing/plans":
+                self._send_json({"error": "unknown billing endpoint",
+                                 "hint": "GET /api/v1/billing/plans"}, 404)
+                return
+            self._send_json({"success": True, "plans": payment.PLANS}, 200)
+            return
+
+        # ── 运行时治理门面（#422 治理通电）：把 eco/runtime_governance 接线成产品级 API
+        #    fail-closed 准入网关 / kill switch / 不可篡改审计链 / 策略管理，全经
+        #    /api/v1/guard/* 暴露。默认 mode=observe（记录并放行、不拦截），对外
+        #    诚实标注 enforced=False，避免「以为护栏开着其实没拦」的能力误读。
+        if path.startswith("/api/v1/guard"):
+            try:
+                import governance_api
+                payload, status = governance_api.handle_get(path, parsed.query)
+                self._send_json(payload, status)
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"error": str(e)}, 500)
+            return
+
+        # ── NSE 语义探针门面（Program A 通电）：双轨纪律 —— 探针只产候选，
+        #    结论必经符号层 ratify。任何响应都不含 verdict/score/risk 字段，
+        #    语义层加入在数学上不可能抬高误报。默认后端零外部调用（离线）。
+        if path.startswith("/api/v1/semantic"):
+            try:
+                import semantic_probe_api
+                payload, status = semantic_probe_api.handle_get(path, parsed.query)
+                self._send_json(payload, status)
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"error": str(e)}, 500)
             return
 
         # Landing Page — Agent SEO
@@ -663,21 +791,19 @@ class AIShieldHandler(BaseHTTPRequestHandler):
             _record_usage("smithery-server-card", self.client_address[0])
             return
 
-        # Agent Card (A2A discovery)
-        if path == "/.well-known/agent-card.json":
-            agent_card_path = os.path.join(BASE, "static", ".well-known", "agent-card.json")
-            if os.path.exists(agent_card_path):
-                with open(agent_card_path, "r", encoding="utf-8") as f:
-                    json_data = f.read()
-                body = json_data.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(body)
-                _record_usage("agent-card", self.client_address[0])
-                return
+        # ── 原 [agent-card 静态分支] 已删除（2026-10-05）────────────────
+        # 此处曾读取 BASE/static/.well-known/agent-card.json 直出静态字节。
+        # 它是**不可达死代码**：do_GET 开头的 Trust API 分支已对同一 path
+        # 先 return（先命中者胜），这一段永远执行不到。
+        #
+        # 危害不是"多写了几行"，而是**门禁验证了错的副本**：规则数门禁扫的
+        # 正是这个 static 副本，而线上真正服务的是 trust_api 读的 docs 副本，
+        # 于是门禁全绿、线上 agent card 长期报 235/241（真值 264/291）。
+        # 服务面与验证面一旦脱节，"一致性检查通过"就不再构成任何证据。
+        #
+        # 现在该 URL 在 do_GET 中**只有一处声明**；该不变量由
+        # scripts/declaration_surface_gate.py 以 AST 断言钉死，
+        # 并由 tests/test_declaration_surface.py 回归。
 
         # GEO: Atom Feed
         if path == "/feeds.xml":
@@ -709,8 +835,13 @@ class AIShieldHandler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
 
-        # GEO: Security Contact
-        if path == "/security.txt":
+        # GEO: Security Contact（RFC 9116）
+        # 规范规定的**规范路径**是 /.well-known/security.txt；/security.txt 是
+        # 历史兼容写法。robots.txt 第 17、39 行把两条都写成 Allow，而这里此前
+        # 只实现了 /security.txt —— 于是我们一边向爬虫/安全研究者"允许"规范路径，
+        # 一边对规范路径 404。这是对外承诺与服务能力的直接矛盾，由声明面门禁的
+        # 运行时探针（scripts/declaration_surface_gate.py）实测抓出。
+        if path in ("/security.txt", "/.well-known/security.txt"):
             security_path = os.path.join(BASE, "static", ".well-known", "security.txt")
             if os.path.exists(security_path):
                 with open(security_path, "r", encoding="utf-8") as f:
@@ -977,6 +1108,14 @@ class AIShieldHandler(BaseHTTPRequestHandler):
                 # 此时 commit 是 git 实时回退值（可能比磁盘落后）。
                 "commit": _meta["commit"],
                 "deployed_at": _meta["deployed_at"],
+                # 2026-10-05：把「签名后端」写成可查事实，而不是留给人去猜。
+                # 线上 JWKS 一度是 keys=[] ready=false —— 根因是运行环境没装
+                # cryptography，eco/crypto_sign.py 静默降级成 hmac-sha256，
+                # 于是 L1 可移植身份、L3 意图授权在生产全部签不出可验的东西。
+                # 这是「跑测试的那台机器有装 cryptography / 线上那台没装」造成的
+                # 典型分裂：单测与 CI 全绿，生产是死能力。health 里不暴露它，
+                # 就只能在某次事故复盘时才发现。
+                **_identity_backend_fact(),
             })
             _record_usage("health", self.client_address[0])
             return
@@ -1107,6 +1246,7 @@ class AIShieldHandler(BaseHTTPRequestHandler):
                     "GET  /api/v1/stats — Usage statistics",
                     "GET  /api/v1/monitor/list — List monitored tools",
                     "POST /api/v1/monitor/add — Add tool to monitor",
+                    "POST /api/v1/monitor/remove — Remove tool from monitor",
                     "POST /api/v1/monitor/check — Check for version changes",
                     "GET  /api/v1/identity/agents — List registered agents",
                     "GET  /api/v1/badge/{tool} — Security badge SVG",
@@ -1233,6 +1373,24 @@ class AIShieldHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, 500)
             return
 
+        # ── L2 策略贯通：查看某 server 绑定的 policy pack 及其运行时投影 ──
+        if path == "/api/v1/governance/policy":
+            try:
+                from eco import runtime_governance as rg
+                server = (parse_qs(parsed.query).get("server") or [""])[0].strip()
+                if not server:
+                    self._send_json({"success": False, "error": "server is required"}, 400)
+                    return
+                ent = rg.bound_pack(server)
+                if ent is None:
+                    self._send_json({"success": True, "server": server,
+                                     "bound": False, "pack": None}, 200)
+                else:
+                    self._send_json({"success": True, "server": server, "bound": True, **ent}, 200)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            return
+
         # ── 运行时治理：不可篡改审计日志 ──
         if path == "/api/v1/governance/audit":
             try:
@@ -1327,7 +1485,8 @@ class AIShieldHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         # ── Trust API (P1): 自动认证 / 显式认证 ──
-        if path.startswith("/api/v1/trust"):
+        if (path.startswith("/api/v1/trust")
+                or path.startswith("/api/v1/attestations")):
             try:
                 body = self._read_body()
                 if body is None:
@@ -1345,11 +1504,33 @@ class AIShieldHandler(BaseHTTPRequestHandler):
             _record_usage("trust-api", self.client_address[0])
             return
 
+        # ── NSE 语义探针（Program A）：probe / ratify ──
+        #    与 GET 侧同一条纪律：响应不含结论字段；默认后端零外部调用。
+        if path.startswith("/api/v1/semantic"):
+            try:
+                body = self._read_body()
+                if body is None:
+                    return
+                data = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                self._send_json({"error": "Invalid JSON"}, 400)
+                return
+            try:
+                import semantic_probe_api
+                payload, status = semantic_probe_api.handle_post(path, data)
+                self._send_json(payload, status)
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"error": str(e)}, 500)
+            _record_usage("semantic-probe", self.client_address[0])
+            return
+
         # ── Ecosystem API (P1): Agent 生态 5 支柱 ──
         if (path.startswith("/api/v1/agent-card") or path.startswith("/api/v1/specialist")
                 or path.startswith("/api/v1/chain") or path.startswith("/api/v1/identity")
                 or path.startswith("/api/v1/protocol") or path.startswith("/api/v1/ecosystem")
-                or path.startswith("/api/v1/contributors")):
+                or path.startswith("/api/v1/contributors")
+                or path.startswith("/api/v1/evidence") or path.startswith("/api/v1/ship-gate")
+                or path.startswith("/api/v1/intent")):
             try:
                 body = self._read_body()
                 if body is None:
@@ -1404,6 +1585,26 @@ class AIShieldHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
             _record_usage("connectors-api", self.client_address[0])
+            return
+
+        # ── Ecosystem Support API (2026-09-30 战略转向): Agent 生态支持体系 5 硬骨头模块 ──
+        # Agent Memory 深度扫描 / Policy Pack / Red-team probe / confidence 晋升 / rule decay
+        if path.startswith("/api/v1/eco-support"):
+            try:
+                body = self._read_body()
+                if body is None:
+                    return
+                data = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                self._send_json({"error": "Invalid JSON"}, 400)
+                return
+            try:
+                import ecosystem_support_api
+                payload, status = ecosystem_support_api.handle_post(path, data)
+                self._send_json(payload, status)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            _record_usage("eco-support-api", self.client_address[0])
             return
 
         # ── SBOM / SARIF 导出 (P2) ──
@@ -1487,8 +1688,55 @@ class AIShieldHandler(BaseHTTPRequestHandler):
             _record_usage("attack-path", self.client_address[0])
             return
 
-        # ── Nucleus / SIEM 导出 (F3) ──
-        if path in ("/api/v1/export/nucleus", "/api/v1/export/splunk"):
+        # ── 统一导出面 (F3 收口：目标端注册表 + 配置化) ──
+        # 旧实现是 /api/v1/export/nucleus|splunk 两个硬分支，加目标端要改路由表；
+        # 现在统一到 registry，/api/v1/export/<target> 一条走完，registry 只列目标端。
+        if path.startswith("/api/v1/export"):
+            try:
+                body = self._read_body()
+                if body is None:
+                    return
+                edata = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                self._send_json({"error": "Invalid JSON"}, 400)
+                return
+            tail = path.rstrip("/").rsplit("/", 1)[-1]
+            try:
+                from scanner.export_registry import TARGETS, TargetConfig, export
+                if tail in ("", "registry", "targets"):
+                    self._send_json({
+                        "targets": [{"name": n,
+                                     "schema": "%s %s" % (s["schema_name"], s["schema_version"]),
+                                     "kind": s["kind"], "note": s["note"]}
+                                    for n, s in sorted(TARGETS.items())],
+                        "total": len(TARGETS),
+                    }, 200)
+                    _record_usage("export-registry", self.client_address[0])
+                    return
+                if tail not in TARGETS:
+                    self._send_json({"error": "未知导出目标 %s，可选: %s" % (tail, ", ".join(sorted(TARGETS)))}, 404)
+                    _record_usage("export", self.client_address[0])
+                    return
+                findings = edata.get("findings") or []
+                tconf = edata.get("target_config")
+                if tconf:
+                    cfg = TargetConfig.from_dict(dict(tconf, target=tail))
+                else:
+                    cfg = TargetConfig("adhoc", tail, **(edata.get("options") or {}))
+                res = export(findings, cfg)
+                out = {"result": res.to_dict(), "issues": res.issues, "warnings": res.warnings}
+                if TARGETS[tail]["kind"] == "text":
+                    out["payload_text"] = res.payload
+                else:
+                    out["payload"] = res.payload
+                self._send_json(out, 200 if res.ok else 500)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            _record_usage("export", self.client_address[0])
+            return
+
+        # ── 评分可解释（M3 收口）：让打分从黑盒变成可回放的账本 ──
+        if path == "/api/v1/score/audit":
             try:
                 body = self._read_body()
                 if body is None:
@@ -1498,16 +1746,25 @@ class AIShieldHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Invalid JSON"}, 400)
                 return
             try:
-                from scanner.exporters import to_nucleus, to_splunk
-                findings = edata.get("findings") or []
-                if path.endswith("nucleus"):
-                    payload = to_nucleus(findings, edata.get("asset_name", "aishield-scan"))
-                else:
-                    payload = to_splunk(findings)
-                self._send_json(payload, 200)
+                from scanner.score_explain import audit, replay, explain
+                scores = edata.get("scores")
+                findings = edata.get("findings")
+                total_files = int(edata.get("total_files") or 0)
+                if scores is None:
+                    if not findings:
+                        self._send_json({"error": "scores 或 findings 至少给一个"}, 400)
+                        return
+                    scores = replay(findings, total_files=total_files)
+                aud = audit(scores, findings=findings, total_files=total_files)
+                self._send_json({
+                    "ok": aud["ok"], "attribution_complete": aud["attribution_complete"],
+                    "coverage": aud["coverage"], "issues": aud["issues"],
+                    "warnings": aud["warnings"], "digest": aud["digest"],
+                    "explain": explain(scores, fmt="json"),
+                }, 200 if aud["ok"] else 500)
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
-            _record_usage("export", self.client_address[0])
+            _record_usage("score-audit", self.client_address[0])
             return
 
         # ── 策略即代码评估 (F6) ──
@@ -1720,30 +1977,82 @@ class AIShieldHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, 500)
             return
 
+        # ── L2 策略贯通 + 工具级运行时治理：/api/v1/governance/policy ──
+        # 这一个端点承载两类动作，历史上却写成**两个同路径 if**，后者永不
+        # 可达（2026-10-05 由 scripts/declaration_surface_gate.py 的 AST
+        # 唯一性检查抓出，此前无人察觉）。后果不是"少一个接口"，而是：
+        # 请求 `{"action":"deny"}` 落到"策略包绑定"分支后，deny 被当成 pack 名，
+        # 返回 `unknown policy pack: ` —— 一个降级成**误导性错误**的安全控制，
+        # 比缺失更危险：调用方会以为是自己参数写错了。
+        #
+        #   action=bind   (默认) → 绑定扫描期 policy pack（需 pack）
+        #   action=unbind        → 解绑，回到纯默认运行时行为
+        #   action=allow / deny  → 工具级放行/拒绝（需 server，可选 tools）
+        #   action=default_deny  → 全局默认拒绝开关（需 enabled）
+        if path == "/api/v1/governance/policy":
+            try:
+                from eco import runtime_governance as rg
+                action = str(data.get("action") or "bind").strip().lower()
+
+                # ── 工具级动作：不需要 pack，也可能不需要 server ──
+                if action in ("allow", "deny"):
+                    server = str(data.get("server") or "").strip()
+                    if not server:
+                        self._send_json({"success": False,
+                                         "error": "server is required"}, 400)
+                        return
+                    fn = rg.allow_tool if action == "allow" else rg.deny_tool
+                    res = fn(server, data.get("tools", "*"))
+                    self._send_json(res, 200 if res.get("success") else 400)
+                    return
+                if action == "default_deny":
+                    res = rg.set_default_deny(bool(data.get("enabled", True)))
+                    self._send_json(res, 200 if res.get("success") else 400)
+                    return
+                if action not in ("bind", "unbind"):
+                    # 明确回绝未知 action，而不是悄悄按 bind 处理 ——
+                    # 静默降级正是让上面那个死分支存活至今的原因。
+                    self._send_json({
+                        "success": False,
+                        "error": "action 必须是 bind / unbind / allow / deny / default_deny",
+                    }, 400)
+                    return
+
+                # ── 策略包动作 ──
+                server = str(data.get("server") or "").strip()
+                if not server:
+                    self._send_json({"success": False,
+                                     "error": "server is required"}, 400)
+                    return
+                if action == "unbind":
+                    self._send_json({"success": True, "server": server,
+                                     "bound": rg.unbind_pack(server)}, 200)
+                    return
+                from eco import policy_bridge  # noqa: PLC0415
+                names = policy_bridge.pack_names()
+                pack = str(data.get("pack") or "").strip()
+                if pack not in names:
+                    self._send_json({"success": False,
+                                     "error": f"unknown policy pack: {pack}",
+                                     "available": names}, 400)
+                    return
+                compiled = rg.bind_pack(server, pack,
+                                        strict_runtime=bool(data.get("strict_runtime")))
+                self._send_json({"success": True, "server": server, "bound": True,
+                                 **compiled}, 200)
+            except RuntimeError as e:
+                # 策略损坏：fail-closed 下拒绝写入归属，不能静默放行
+                self._send_json({"error": str(e)}, 503)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            return
+
         if path == "/api/v1/governance/incident":
             try:
                 from eco import runtime_governance as rg
                 res = rg.record_incident(data.get("server", ""),
                                          data.get("severity", "high"),
                                          data.get("detail"))
-                self._send_json(res, 200 if res.get("success") else 400)
-            except Exception as e:
-                self._send_json({"error": str(e)}, 500)
-            return
-
-        if path == "/api/v1/governance/policy":
-            try:
-                from eco import runtime_governance as rg
-                action = (data.get("action") or "").strip()
-                if action == "allow":
-                    res = rg.allow_tool(data.get("server", ""), data.get("tools", "*"))
-                elif action == "deny":
-                    res = rg.deny_tool(data.get("server", ""), data.get("tools", "*"))
-                elif action == "default_deny":
-                    res = rg.set_default_deny(bool(data.get("enabled", True)))
-                else:
-                    res = {"success": False,
-                           "error": "action 必须是 allow / deny / default_deny"}
                 self._send_json(res, 200 if res.get("success") else 400)
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
@@ -1951,6 +2260,21 @@ class AIShieldHandler(BaseHTTPRequestHandler):
             result = add_tool_monitor(source_url, name)
             self._send_json(result)
             _record_usage("monitor-add", self.client_address[0])
+        elif path == "/api/v1/monitor/remove":
+            # ── 监控路由：移出监控列表 ──
+            # 2026-10-16 补上：scanner.monitor.remove_monitor 自始就被 import 进来了，
+            # 却一直没有路由分派 —— 监控条目只能 add 不能删，是典型的「只写不收」。
+            # 由 tests/test_monitor_http.py::test_remove_then_list_empty 固定住。
+            source_url = data.get("source_url", "")
+            if not source_url:
+                self._send_json({"error": "source_url is required"}, 400)
+                return
+            result = remove_monitor(source_url)
+            if not result.get("success") and result.get("error"):
+                self._send_json(result, 404)
+                return
+            self._send_json(result)
+            _record_usage("monitor-remove", self.client_address[0])
         elif path == "/api/v1/monitor/check":
             # ── 监控路由：检查版本变更 ──
             source_url = data.get("source_url", "")
@@ -2872,6 +3196,25 @@ def assert_not_root():
 
 def main():
     assert_not_root()
+    # 生产入口 fail-loud（H4 / S5 地基加固 2026-10-16）：
+    # 若显式要求强密码学后端（AISHIELD_REQUIRE_CRYPTO=1），而运行环境装不上
+    # cryptography，L1 可移植身份 / L3 意图授权会静默降级成 hmac-sha256（对称），
+    # 第三方根本无法离线验签 —— 这种「装不上却照跑」正是 2026-10-05 生产事故的
+    # 根因。与其让生产静默跑一套死能力，不如启动即失败，把责任推回部署方。
+    # 默认不设置该变量时此检查不触发，行为向后兼容（部署方可显式开启强约束）。
+    if os.environ.get("AISHIELD_REQUIRE_CRYPTO") == "1":
+        # 不写 `import cryptography` 字面语句：本仓库刻意不建 requirements.txt
+        # （dependency-check 门禁对 requirements.txt 直接 exit 1），import_integrity
+        # 门禁只从 requirements*.txt 取第三方名，裸 import 会被误判为缺失内部模块。
+        # 改用标准库 find_spec 探测可用性，既不触发该误判，也满足 fail-loud 意图。
+        if importlib.util.find_spec("cryptography") is None:
+            sys.stderr.write(
+                "AISHIELD_REQUIRE_CRYPTO=1 但 cryptography 不可用：\n"
+                "L1/L3 签名后端将降级为 hmac-sha256（对称密钥无法公开分发），\n"
+                "第三方无法离线验签，生产不可接受。请先在运行环境安装 cryptography\n"
+                "（pip install cryptography）后再启动；或移除 AISHIELD_REQUIRE_CRYPTO\n"
+                "以允许降级（不推荐用于生产）。\n")
+            sys.exit(3)
     port = int(os.environ.get("AISHIELD_PORT", os.environ.get("PORT", 8450)))
     
     # 注册生态路由

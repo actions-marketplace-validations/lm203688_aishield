@@ -1,8 +1,8 @@
 {
   "$schema": "https://agents.well-known.dev/v1",
   "name": "AIShield",
-  "service_version": "4.8.3",
-  "description": "Open-source, local-first AI Agent security scanner and trust authority for the MCP / Agentic AI economy. OWASP MCP Top 10 + OWASP Agentic AI Top 10 (ASI01-ASI10) aligned, 235 MCP rule categories / 241 skill rule categories. Static analysis only - it never spawns or executes the configuration it scans.",
+  "service_version": "4.11.0",
+  "description": "Open-source, local-first AI Agent security scanner and trust authority for the MCP / Agentic AI economy. OWASP MCP Top 10 + OWASP Agentic AI Top 10 (ASI01-ASI10) aligned, 264 MCP rule categories / 291 skill rule categories. Static analysis only - it never spawns or executes the configuration it scans.",
   "url": "https://aishield.tools",
   "category": "Agent 安全 / MCP Security",
   "language": "en",
@@ -51,15 +51,27 @@
         "content_type": "application/json"
       },
       {
+        "path": "/api/v1/identity/registration-token",
+        "method": "POST",
+        "description": "Claim a one-time registration credential bound to an owner (required before /api/v1/identity/register)",
+        "content_type": "application/json"
+      },
+      {
         "path": "/api/v1/identity/register",
         "method": "POST",
-        "description": "Register an agent and receive a trust attestation (aishield-trust/v1)",
+        "description": "Register an agent with a registration credential and receive a trust attestation (aishield-trust/v1); returns a revoke_token",
         "content_type": "application/json"
       },
       {
         "path": "/api/v1/identity/agents",
         "method": "GET",
         "description": "List registered agents and their trust scores",
+        "content_type": "application/json"
+      },
+      {
+        "path": "/api/v1/identity/agents/{did}",
+        "method": "DELETE",
+        "description": "Revoke your own identity anchor (provide owner or the revoke_token returned at registration; other agents get 403)",
         "content_type": "application/json"
       },
       {
@@ -124,11 +136,11 @@
     "OWASP Agentic AI Top 10 (ASI01-ASI10)"
   ],
   "rules": {
-    "total": 235,
-    "static": 208,
+    "total": 264,
+    "static": 237,
     "generated": 8,
     "radar": 19,
-    "skill_categories": 241
+    "skill_categories": 291
   },
   "contact": "61960005@qq.com",
   "links": [

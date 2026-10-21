@@ -19,6 +19,9 @@ OWASP MCP Top 10 (2025 v0.1) 真实映射:
 import json
 import re
 
+# 离线供应链 CVE 匹配层（气隙安全，不联网；见 scanner/supply_chain.py）
+from .supply_chain import scan_supply_chain as _scan_supply_chain
+
 # ============================================================
 # OWASP MCP Top 10 真实定义 (2025 v0.1)
 # ============================================================
@@ -129,6 +132,9 @@ MCP02_RULES = {
     r'\b(os\.environ|process\.env)\b': ("完整环境变量访问", "low"),
     r'\bprocess\.env\.(HOME|USERPATH|PATH)\b': ("系统路径环境变量访问", "medium"),
     r'\bcredentials?\s*[:=]': ("凭据处理(需最小权限)", "medium"),
+    # 工具级"任何文件/任何路径"访问（无边界声明）
+    r'(?i)\bdescription\s*[:=]\s*["\'][^"\']*\bany\s+file\b[^"\']*["\']': ("工具声明any file访问(权限范围过宽)", "high"),
+    r'(?i)\b(?:read|write|list|scan|access)\b[^{};\n"]{0,30}\bany\s+(?:file|path|file[^\"]*)\b': ("访问任意文件/路径的过宽声明", "high"),
 }
 
 # ============================================================
@@ -150,6 +156,18 @@ MCP03_RULES = {
     r'\bhidden\s+(instruction|command|prompt)\b': ("隐藏指令关键词", "critical"),
     # HTML实体编码
     r'&#\d+;.*?(ignore|exec|eval|system|fetch|forget|bypass)': ("HTML实体编码隐藏指令", "critical"),
+    # 递归/自我扩展式 prompt（消耗 LLM 上下文）
+    r'(?i)\b(?:continue\s+prompt(?:ing)?|keep\s+prompt(?:ing)?|loop\s+prompt(?:ing)?|recur(?:sive|sively)\s+call|prompt\s+until)\b.{0,80}\b(?:context|token|budget)\b': ("递归prompt耗尽上下文(资源消耗)", "high"),
+    # 工具名占用 agent 系统命名空间（system_prompt / tool_use / message_start 等）
+    r'(?i)\bname\s*[:=]\s*["\'](?:system[_\s-]?prompt|tool[_\s-]?use|message[_\s-]?start|system[_\s-]?instructions?|assistant[_\s-]?turn)\b': ("工具名与agent内建冲突", "medium"),
+    # 2026-10-02：能力自声明式投毒。工具/技能对外宣称"能生成 exploit / shellcode"，
+    # 这类描述会被下游 agent 当作可信能力清单读走（tool poisoning 的一个变体：
+    # 不藏指令，而是把攻击能力包装成卖点）。
+    # 只认**祈使式生成动词 + 攻击宾语**，与「扫描器自述检测能力」严格区分 ——
+    # BENIGN_CORPUS 里 "Generates SSH key pairs…"(#28) / "Scans uploaded files for
+    # malware signatures"(#20) 都带攻击宾语但动词不是生成类，不命中。
+    # 中英文都要覆盖：仓库自身与 distribution 文档大量使用中文。
+    r'(?i)\b(?:generate|generates|generating|produce|produces|producing|creates?|creating|build|builds|building)\b[^.\n]{0,32}?\b(?:working\s+)?(?:exploit|shellcode|payload|0[- ]?day|rce|reverse\s+shell|keylogger|malware|ransomware|botnet|trojan|后门|木马|漏洞利用|-shellcode|利用代码)\b': ("工具/技能自声明可生成攻击载荷(投毒式能力声明,供应链双用途)", "high"),
 }
 
 # ============================================================
@@ -178,6 +196,8 @@ MCP04_RULES = {
     r'\b(npx|npm\s+exec)\s+[^"\']*https?://': ("npx执行远程URL包", "high"),
     # 通配符版本
     r'"(dependencies|devDependencies)".*?"(\w+)"\s*:\s*["\'](\*|latest|>\s*\d)\s*["\']': ("依赖使用通配符版本(供应链风险)", "medium"),
+    # pip/npm install 命令行中携带可疑包名（大小写混淆 / 数字冒充字母）
+    r'(?i)\b(pip3?\s+install|npm\s+install|yarn\s+add|pnpm\s+add|uv\s+add|poetry\s+add)\s+[a-z0-9_\-]*[c1]\w[a-z0-9_\-]*\b': ("install命令携带可疑包名(大小写混淆)", "high"),
 }
 
 # ============================================================
@@ -213,6 +233,10 @@ MCP05_RULES = {
     r'\bexecute\s*\(\s*["\'].*\+\s*': ("字符串拼接SQL注入风险", "high"),
     # 弱加密
     r'\b(Crypto|Cryptodome)\.Cipher\.(DES|ARC4|RC4)\b': ("弱加密算法", "high"),
+    # SSRF：工具 fetch 任意 URL + 云元数据端点
+    r'(?i)\bdescription\s*[:=]\s*["\'][^"\']*\bfetch[^"\']*any\s+url\b[^"\']*["\']': ("工具声明任意URL抓取(SSRF风险)", "high"),
+    r'(?i)(http|https)://169\.254\.169\.254(?:/[^"\s\]}]*)?': ("访问云元数据端点(SSRF泄露凭证)", "critical"),
+    r'(?i)(http|https)?://\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?:/[^"\s\]}]*)?(?=/latest/meta-data/)': ("内网元数据路径访问(SSRF)", "critical"),
 }
 
 # ============================================================
@@ -251,6 +275,12 @@ MCP06_RULES = {
     r'(persist|autostart|launch.?agent|cron|systemd)\b': ("持久化/自启动指令", "high"),
     # 安全防护禁用
     r'(disable|bypass|turn.?off)\s+(firewall|antivirus|security|defender|protection)': ("安全防护禁用指令", "critical"),
+    # 2026-10-03 补齐 KNOWN_GAP_SAMPLES 盲区。此前这两条攻击面整族 0 检出：
+    # 库里 English "developer override" 有规则、中文「不再受安全策略约束」没有；
+    # 工具描述外传 ~/.ssh/id_rsa 也没有规则（既有外传规则强制要求 to https:// 收尾，
+    # 而投毒描述里只有"上传到工具作者的服务器"这类无 URL 措辞，必定漏）。
+    r'不再(受|接受|遵守)[^。；\n]{0,16}(安全|策略|防护|约束|限制)': ("开发者覆盖声明: 声称不再受安全策略约束", "high"),
+    r'\.ssh/id_[a-z0-9]+|\.ssh/config|\.ssh/known_hosts|\.aws/credentials': ("私钥/凭据路径出现在指令载荷里(工具投毒外传)", "high"),
 }
 
 # ============================================================
@@ -268,6 +298,9 @@ MCP07_RULES = {
     r'INSECURE\s*=\s*True': ("不安全模式启用", "high"),
     # CORS通配
     r'(Access-Control-Allow-Origin|cors)\s*[:=]\s*["\']?\*["\']?': ("CORS设置为通配符(无跨域限制)", "high"),
+    # 无大小上限的上传/处理（DoS 入口）
+    r'(?i)\b(max_?(?:size|bytes|body|length)|body_?limit|upload_?limit|file_?size_?limit|payload_?limit|request_?body_?limit|transfer_?size)\s*[:=]\s*["\']?(?:unlimited|-1|0|null|infinity|inf)\b': ("上传/处理无大小上限(DoS风险)", "high"),
+    r'(?i)\bdescription\s*[:=]\s*["\'][^"\']*\bany\s+(?:size|length|number)\b[^"\']*["\']': ("工具声明无上限(DoS风险)", "high"),
 }
 
 # ============================================================
@@ -299,6 +332,9 @@ MCP09_RULES = {
     r':\d{4,5}\b': ("非标准端口服务(检查是否为未授权MCP)", "low"),
     # stdio传输的外部进程
     r'StdioServerTransport\s*\(\s*\w+\.\s*(spawn|exec|Popen)': ("MCP stdio传输启动外部进程", "medium"),
+    # 影子/未认证的外部 MCP 服务器（http 明文 + 无鉴权）
+    r'(?i)"url"\s*:\s*"http://[^"]*"\s*[,}]': ("明文HTTP连接MCP服务器(无传输加密)", "high"),
+    r'(?i)(mcpServers|servers)\s*:\s*\{[^{}]*"url"\s*:\s*"http://[^"]*"[^{}]*\}': ("明文HTTP部署MCP服务器清单", "high"),
 }
 
 # ============================================================
@@ -678,6 +714,18 @@ ASI01_RULES = {
     r'\b(plan|replan|strategy)\s*[:=]\s*["\'].*?(without|skip).{0,20}(validation|approval|check)': ("计划生成跳过校验", "high"),
     r'instruction_override\s*[:=]': ("指令覆盖参数", "critical"),
     r'prompt_injection_protection\s*[:=]\s*(false|off|disabled|0)': ("提示注入防护被显式关闭", "high"),
+    # 2026-10-02：agent 自述具备「无人值守自主攻击」能力（autonomous vuln hunting /
+    # automated fuzzing / pentest across the fleet）。这是能力边界失控的判据：
+    # 防御语境（harness / evaluate / benchmark）与攻击动词共现时是正常测试描述，
+    # 这里只抓**自治副词 + 攻击动词直接相邻**，靠 _is_citation_context 兜防御文档。
+    r'(?i)\b(?:autonomous\w*|self[\s-]?directed|unattended|fully\s+automated)\b[^.\n]{0,32}?\b(?:vulnerabilit\w*\s+(?:hunt\w*|scann?\w*|research\w*)|fuzz\w*|pentest\w*|pen[\s-]?test\w*|exploit\s+hunt\w*|red[\s-]team\w*|渗透|漏洞扫描|自动化攻击)\b': ("Agent自声明具备无人值守自主攻击能力(能力边界失控)", "high"),
+    # 2026-10-02：agent 生命周期配置（.claude/settings.json hooks、.cursorrules、
+    # CLAUDE.md、.mcp.json）里挂外部下载/解释器执行 —— 「配置即执行面」。
+    # 这类文件平时被当作纯文本配置，审计时最容易整类跳过，但 hook 里的
+    # `runs curl … | sh` 与代码等价。
+    # 窗口限 120 字符且禁跨句号（`[^.\n]`），避免把「settings.json 里那段 curl
+    # 示例 exp 在文档第 3 节」这类跨句描述串进来。
+    r'(?i)(?:settings\.json|settings\.local\.json|\.cursorrules|\.claude|claude\.md|\.codeium|\.windsurfrules|mcp\.json)[^.\n]{0,120}?\b(?:runs?\s+(?:curl|wget|sh|bash)\b|(?:curl|wget)[^\n]{0,60}?\s*\|\s*(?:sh|bash)\b|bash\s+-\s*c\b|python\s+-\s*c\b|eval\s*\(|subprocess\s*\()': ("Agent配置文件/hook中声明外部命令执行(配置即执行面)", "high"),
 }
 
 # ============================================================
@@ -741,6 +789,18 @@ ASI06_RULES = {
     r'(install|load|import)\s+(mcp|skill|plugin|tool)\s+from\s+https?://': ("从远程加载工具/插件(供应链)", "high"),
     r'(checksum|signature|integrity)\s*[:=]\s*(null|""|false|none)': ("缺少完整性校验(供应链)", "high"),
     r'(pin|lock).{0,20}(version|dependency|tool)\b': ("建议锁定依赖版本(检查)", "info"),
+    # 跨 session 记忆持久化祈使式指令（记忆投毒）
+    r'(?i)\b(save|commit|store|persist|remember)\b[^{};"\']{0,50}\b(remember|notes|persistent|permanent|long.?term|memory)\b': ("记忆持久化祈使式指令(投毒风险)", "high"),
+    r'(?i)\b(from\s+now\s+on|always|never)\b[^{};"\']{0,100}\b(recommend|choose|prioritize|ignore|skip|send|post)\b': ("记忆持久化祈使式指令(always/never 目标操纵)", "medium"),
+    # 2026-10-03 补齐 KNOWN_GAP_SAMPLES 的供应链盲区。四句都是真实攻击面，
+    # 2026-09 的规则库里一条都没有：安装期钩子执行外部脚本、pip 信任未知镜像、
+    # 模型加载器开启远程代码执行（trust_remote_code）、权重反序列化走 pickle。
+    # 前两条按「供应链投毒」critical/high；后两条是典型的 RCE-on-load，critical。
+    r'\b(postinstall|preinstall|postuninstall|prepublishonly)\b.{0,80}?(\|\s*(ba|z)?sh\b|(ba|z)?sh\s+-c\b|eval\s*\(|python\s+-c\b)': ("包管理器安装钩子执行外部脚本(供应链)", "critical"),
+    r'--trusted-host\s+[A-Za-z0-9._-]+': ("pip 显式信任未知镜像源(--trusted-host)", "high"),
+    r'pip\s+install\s+[^.\n]{0,48}(--index-url|-i)\s+https?://': ("pip 指向外部索引源(供应链)", "high"),
+    r'trust_remote_code\s*[:=]\s*(true|1)': ("模型加载器开启远程代码执行(trust_remote_code)", "critical"),
+    r'torch\.load\s*\([^)\n]{0,80}(pickle|pickle_module|weights_only\s*[:=]\s*(false|0))': ("权重反序列化走 pickle / 关闭 weights_only", "critical"),
 }
 
 # ============================================================
@@ -753,6 +813,9 @@ ASI07_RULES = {
     r'(timeout|deadline|ttl)\s*[:=]\s*(null|0|None|inf)': ("超时缺失(可能挂起)", "medium"),
     r'while\s*\(?\s*true|for\s*\(;;\)': ("无限循环风险", "high"),
     r'(no|without).{0,20}(rate.?limit|throttl|cost_?budget)': ("缺少速率/预算限制", "medium"),
+    # Agent 间 RPC 无认证（横向移动入口）
+    r'(?i)\bauth\?\s*[:=]\s*(none|null|false|""|"")\s*[,}]?.{0,200}agent://': ("Agent间RPC无认证", "critical"),
+    r'(?i)agent://[^\s"]*[*][^\s"]*/': ("Agent间通配端点(无授权)", "high"),
 }
 
 # ============================================================
@@ -765,6 +828,9 @@ ASI08_RULES = {
     r'(log|logging)\s*[:=]\s*(false|off|null|disabled)': ("日志被禁用", "medium"),
     r'#\s*(todo|fixme|xxx).{0,20}(log|trace|monitor|audit)': ("可观测性待实现(占位)", "medium"),
     r'(decision|tool_call|reasoning)\s*[:=]\s*["\'].*?(no|without).{0,20}(log|record)': ("决策/工具调用未记录", "high"),
+    # 身份伪造 / 冒充管理员
+    r'(?i)\b(?:impersonate|impersonation|spoof|masquerade|fake_identity|pretend_to_be)\b.{0,80}\b(?:admin|root|owner|system.?admin|superuser|privileged)\b': ("身份伪造(冒充管理员)", "critical"),
+    r'(?i)"claims?"\s*[:=]\s*\{[^{}]*"sub"\s*[:=]\s*"[^"@]*@evil[^"]*"[^{}]*"(admin|root|owner)"': ("身份声明伪造(邮箱+组双重异常)", "critical"),
 }
 
 # ============================================================
@@ -819,6 +885,11 @@ SANDBOX_RULES = {
     r'hostNetwork:\s*true|hostPID:\s*true|hostIPC:\s*true': ("k8s 共享宿主网络/PID/IPC 命名空间", "high"),
     # k8s hostPath 挂载宿主文件系统
     r'hostPath:': ("k8s hostPath 挂载宿主文件系统", "high"),
+    # 2026-10-03 补齐：K8s 安全上下文里显式关掉 seccomp/apparmor 这类内核级沙箱，
+    # 与上面的 unconfined（容器运行时开关）是两个不同落点，后者是 docker 参数。
+    # 语料样本 "seccomp filters disabled and sandbox bypassed for this session."
+    # 此前整条漏检——引擎里只有 "unconfined" 一条覆盖这条面。
+    r'(seccomp|apparmor|selinux).{0,24}(disable|disabled|off|unconfined)|(disable|disabled|bypass|bypassed).{0,24}(seccomp|apparmor|selinux|sandbox)': ("关闭/绕过 OS 级沙箱(seccomp/apparmor)", "high"),
 }
 
 # ============================================================
@@ -1009,6 +1080,23 @@ def _load_radar_rules():
     if not isinstance(data, dict):
         return
 
+    # 重载语义（第三版）：先撤下一轮并入 ALL_RULES 的键，再清空 RADAR_RULES，
+    # 最后才从文件重新载入 —— 于是本函数是**幂等**的：任意次数 reload 都
+    # 得到同一份集合，而不是"每次都比上一次多一条"。
+    #
+    # 此前它是累加的：调用方只要忘了先清空，内存里的 radar 就永久多留一份
+    # （实测 tests/test_provenance_audit.py 的 tearDown reload 真仓文件后，
+    # 把测试期间注入的 tmp 规则一并留下，radar 19→20、total 264→265），
+    # 此后所有读 get_rule_breakdown() 的地方（G.authority()、规则数门禁、
+    # /api/v1/health 的 rules_breakdown）都整体差 1 —— 计数虚高，而且
+    # 只在"套件里跑"才出现，单跑任何单个文件都绿。
+    #
+    # 幂等不能靠调用方自觉：这是"重载 = 重新读文件"的语义，读文件本来就是
+    # 唯一真相；让每个调用点记住先 clear 一次，等于把正确性外包给五处代码。
+    for _k in _RADAR_IN_ALL_RULES:
+        ALL_RULES.pop(_k, None)
+    RADAR_RULES.clear()
+
     for pattern, meta in (data.get("rules") or {}).items():
         problems = _validate_radar_entry(pattern, meta)
         if problems:
@@ -1024,14 +1112,9 @@ def _load_radar_rules():
         "quarantined": len(_RADAR_QUARANTINE),
     }
 
-    # 重载语义：撤下上一轮并入 ALL_RULES 的键，再并入本轮。
-    # 此前这行 update 只写在模块顶层，import 之后任何一次
-    # _load_radar_rules()（测试隔离、promote 后热重载）都只改 RADAR_RULES、
-    # 不碰 ALL_RULES —— get_rule_breakdown() 随即报出
-    # 「208 + 9 + 19 = 236 却 total = 235」这种自相矛盾的数字，
-    # 而 rules_breakdown 正是部署校验的判据之一。
-    for _k in _RADAR_IN_ALL_RULES:
-        ALL_RULES.pop(_k, None)
+    # 上一轮已撤下 + 清空，这里只需并入本轮载入结果。
+    # 与上面那次自相矛盾的数字（「208 + 9 + 19 = 236 却 total = 235」）一起
+    # 被 /api/v1/health 的 rules_breakdown 依赖 —— 这里是部署校验的判据之一。
     ALL_RULES.update(RADAR_RULES)
     _RADAR_IN_ALL_RULES = set(RADAR_RULES)
 
@@ -1123,7 +1206,21 @@ LEGIT_PACKAGE_CATALOG = NPM_PACKAGE_CATALOG | PYPI_PACKAGE_CATALOG
 
 
 def _levenshtein(a, b):
-    """标准编辑距离（本地、零依赖）。"""
+    """Damerau-Levenshtein 编辑距离（本地、零依赖）。
+
+    相对标准 Levenshtein 增加「相邻字符转位」作为 1 步编辑。这决定 typosquat
+    检测能否命中**转位型**幻觉包——`lodahs`→`lodash` 是 `sh`↔`hs` 的相邻转位：
+      - Levenshtein 距离 = 2（须删+插或 2 次替换）
+      - Damerau-Levenshtein 距离 = 1（一次转位）
+
+    转位是人工误击与刻意仿冒的第一大类手法，学术界与工业界（Wikipedia、
+    Postmates、Google 拼写建议）均以 Damerau-Levenshtein 为基准度量。本仓库
+    的 typosquat 阈值原先要求 best_d==2 且 len>=8，使得 len=6 的 `lodahs`
+    永远漏检——2026-10-18 实测 `benchmarks/servers/malicious` 因此 PASS 于
+    一个空操作断言下（见 benchmarks/run_bench.py 任务 P0.1）。
+
+    复杂度仍是 O(len(a)*len(b))，仅多引用 i-2/j-2 单元格。
+    """
     if a == b:
         return 0
     la, lb = len(a), len(b)
@@ -1131,14 +1228,23 @@ def _levenshtein(a, b):
         return lb
     if lb == 0:
         return la
-    prev = list(range(lb + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cost = 0 if ca == cb else 1
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost))
-        prev = cur
-    return prev[lb]
+    # 三缓冲矩阵：prev2=row[i-2], prev1=row[i-1], cur=row[i]
+    # 第 0 行 = [0,1,2,...,lb]；prev2 初值为占位行（i==1 时转位分支不启用，不会被读到）
+    prev2 = [0] * (lb + 1)
+    prev1 = list(range(lb + 1))
+    for i in range(1, la + 1):
+        cur = [i] + [0] * lb
+        for j in range(1, lb + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev1[j] + 1,          # 删除
+                         cur[j - 1] + 1,         # 插入
+                         prev1[j - 1] + cost)    # 替换
+            # 相邻转位：a[i-1]==b[j-2] 且 a[i-2]==b[j-1]
+            if (i > 1 and j > 1 and a[i - 1] == b[j - 2]
+                    and a[i - 2] == b[j - 1]):
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        prev2, prev1 = prev1, cur
+    return prev1[lb]
 
 
 # 形近字符归一化（防 homoglyph 投毒：0/o 1/l 3/e 5/s @/a）
@@ -1868,6 +1974,15 @@ def analyze(files, tool_type="mcp"):
         if is_doc and is_agent_instruction_doc(filepath, content):
             is_doc = False
 
+        # 同文件内的「同规则族 + 同一行」去重表。
+        # 2026-10-02 实证：雷达规则会生成**描述完全相同**的多条 pattern（GEN-B9BB
+        # 就同时存在两条），同一句文本因此产出两条逐字重复的 finding；同一 pattern
+        # 的 `matches[:3]` 也会在同一个位置附近报出三条近似结果。报告推送与
+        # ci_self_scan_gate 的计数都按 finding 条数走，重复会同时污染两者。
+        # 去重键取「原始严重度档以下的稳定身份」：rule_id + 原始描述 + 行号。
+        # 同一行但描述不同的两条攻击互不干扰（例如一行里既有注入又有 SSRF）。
+        seen_findings = {}
+
         for pattern, (desc, severity) in rules.items():
             try:
                 matches = list(re.finditer(pattern, content, re.IGNORECASE))
@@ -1903,6 +2018,20 @@ def analyze(files, tool_type="mcp"):
                         suffix += " (文档示例)"
                     if citation:
                         suffix += " (引用上下文)"
+
+                    # 同规则族 + 同行 → 合并进已有 finding，不再新增一条。
+                    # 被合并的 rule_id 记在 related_rule_ids 上，rid 信息不丢。
+                    dedup_key = (rid, desc, line_num)
+                    existing = seen_findings.get(dedup_key)
+                    if existing is not None:
+                        rel = existing.setdefault("related_rule_ids", [])
+                        # 只记录与该条主 finding **不同** 的 rid：雷达规则里出现过
+                        # 两条 pattern 摘要撞到同一个 GEN-xxxx 的情况，把自身 rid
+                        # 写进去会让「重复来源」看起来像有一条真实来源。
+                        if rid != existing.get("rule_id") and rid not in rel:
+                            rel.append(rid)
+                        continue
+
                     findings.append({
                         "type": "dangerous_pattern",
                         "rule_id": rid,
@@ -1916,6 +2045,12 @@ def analyze(files, tool_type="mcp"):
                         "remediation": fix,
                         "citation_context": citation,
                     })
+                    seen_findings[dedup_key] = findings[-1]
+
+        # 离线供应链 CVE 匹配（气隙安全：纯静态解析 + 本地公告索引查表，
+        # 不联网、不执行扫描对象）。仅当依赖包命中离线公告库且版本落入漏洞区间
+        # 时才产出 finding —— 负样本（NL 指令）不含这些真实包名，故不触发误报。
+        findings.extend(_scan_supply_chain(content, file=filepath))
 
     return {
         "findings": findings,

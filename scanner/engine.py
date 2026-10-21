@@ -16,6 +16,7 @@ from ipaddress import ip_address
 
 from .rules import (
     OWASP_MCP_TOP10, DANGEROUS_NPM_PACKAGES, DANGEROUS_PYPI_PACKAGES,
+    GENERATED_PACKAGE_BLACKLIST,
     SKIP_EXTENSIONS, SKIP_NAMES, analyze as rules_analyze,
     check_package_name,
     check_dependency_hygiene,
@@ -28,6 +29,10 @@ except ImportError:
     LLM_AVAILABLE = False
 
 TZ = timezone(timedelta(hours=8))
+
+# 单一版本常量：任何「用户可读到的扫描版本声明」都必须引用它，
+# 并经 scripts/sync_version.py 门禁与全仓库版本保持一致（不得手抄字面量）。
+SCANNER_VERSION = "4.11.0"
 USER_AGENT = "AIShield/4.0"
 
 
@@ -163,7 +168,14 @@ def dependency_analysis(files):
                     for name, ver in pkg.get(dep_type, {}).items():
                         dependencies.append({"name": name, "version": ver, "source": "npm"})
                         if name in DANGEROUS_NPM_PACKAGES:
-                            findings.append({"type": "dangerous_dependency", "package": name, "severity": "critical", "description": f"已知恶意npm包: {name}", "owasp_category": "MCP04"})
+                            gen = GENERATED_PACKAGE_BLACKLIST.get(f"npm:{name}")
+                            if gen:
+                                cves = ", ".join(gen.get("advisories", [])[:3]) or "未知CVE"
+                                desc = (f"依赖含已知漏洞（{cves}）: {name}"
+                                        f"（情报公告，建议升级至修复版本）")
+                            else:
+                                desc = f"已知恶意npm包: {name}"
+                            findings.append({"type": "dangerous_dependency", "package": name, "severity": "critical", "description": desc, "owasp_category": "MCP04"})
                         for _f in check_package_name(name, "npm"):
                             _f["file"] = fname
                             findings.append(_f)
@@ -178,7 +190,14 @@ def dependency_analysis(files):
                     ver = parts[1].strip() if len(parts) > 1 else "latest"
                     dependencies.append({"name": name, "version": ver, "source": "pypi"})
                     if name in DANGEROUS_PYPI_PACKAGES:
-                        findings.append({"type": "dangerous_dependency", "package": name, "severity": "critical", "description": f"已知恶意PyPI包: {name}", "owasp_category": "MCP04"})
+                        gen = GENERATED_PACKAGE_BLACKLIST.get(f"pypi:{name}")
+                        if gen:
+                            cves = ", ".join(gen.get("advisories", [])[:3]) or "未知CVE"
+                            desc = (f"依赖含已知漏洞（{cves}）: {name}"
+                                    f"（情报公告，建议升级至修复版本）")
+                        else:
+                            desc = f"已知恶意PyPI包: {name}"
+                        findings.append({"type": "dangerous_dependency", "package": name, "severity": "critical", "description": desc, "owasp_category": "MCP04"})
                     for _f in check_package_name(name, "pypi"):
                         _f["file"] = fname
                         findings.append(_f)
@@ -372,6 +391,7 @@ def calculate_scores(static, dependency, secrets, poisoning, taint, total_files,
     for dim_key, (label, w, ded, catfilter) in _DIM_CONFIG.items():
         penalties = []
         seen_desc = set()
+        folded = []
         for f in unique:
             cat = f.get("owasp_category", "")
             if catfilter is not None:
@@ -382,12 +402,23 @@ def calculate_scores(static, dependency, secrets, poisoning, taint, total_files,
                     continue
             desc = f.get("description", "")
             if desc in seen_desc:
+                # 同一描述只在扣分里体现一次。这是口径，不是 bug —— 但必须可见：
+                # 否则用户以为「三条同类告警只扣一次分」是漏算，可解释性就假了。
+                # 折叠项单独记录 rule_id/严重度/次数，回放时能查到被吞掉的是哪几条。
+                folded.append({"reason": desc, "severity": f.get("severity", "info"),
+                               "amount": ded.get(f.get("severity", "info"), 0),
+                               "owasp": cat, "rule_id": f.get("rule_id") or f.get("type", ""),
+                               "folded_count": 1})
                 continue
             seen_desc.add(desc)
             amt = ded.get(f.get("severity", "info"), 0)
             if amt > 0:
                 penalties.append({"reason": desc, "severity": f.get("severity", "info"),
-                                   "amount": amt, "owasp": cat})
+                                   "amount": amt, "owasp": cat,
+                                   # 归因必须能落到具体规则上，不然「为什么扣 25 分」
+                                   # 只能看到一句中文描述、申诉无门。
+                                   "rule_id": f.get("rule_id") or f.get("type", ""),
+                                   "finding_type": f.get("type", "")})
         total_pen = sum(p["amount"] for p in penalties)
         base = 100
         # total_files==0 阻尼（空扫描不虚高）
@@ -400,10 +431,18 @@ def calculate_scores(static, dependency, secrets, poisoning, taint, total_files,
                 base = max(0, base - 30)
         score = max(0, min(100, base - total_pen))
         dims[dim_key] = score
+        full = sorted(penalties, key=lambda p: -p["amount"])
         breakdown[dim_key] = {
             "base": base,
             "penalty": total_pen,
-            "contributors": sorted(penalties, key=lambda p: -p["amount"])[:5],
+            # 展示用 top5（历史兼容，别改现有消费方）
+            "contributors": full[:5],
+            # 全量扣分账：contributors 只留 5 条，penalty 却是全量求和 ——
+            # 之前「展示 80 / 实际 105」的缺口就出在这里，解释永远拼不平。
+            #  attributable 字段让 audit() 能 100% 闭合，缺一分都要能被抓出来。
+            "contributions_full": full,
+            "truncated": len(full) > 5,
+            "folded_duplicates": folded,
         }
 
     overall = int(round(
@@ -514,11 +553,11 @@ def scan(source_url, tool_type="mcp", name="", description="", enable_osv=False,
     """
     # 输入验证
     if not source_url or not isinstance(source_url, str):
-        return {"error": "source_url is required and must be a string", "overall_score": 0, "badge_level": "none", "risk_level": "critical", "findings": [], "total_findings": 0, "scanned_at": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), "scanner_version": "4.0"}
+        return {"error": "source_url is required and must be a string", "overall_score": 0, "badge_level": "none", "risk_level": "unknown", "findings": [], "total_findings": 0, "scanned_at": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), "scanner_version": SCANNER_VERSION}
     
     source_url = source_url.strip()
     if len(source_url) > 500:
-        return {"error": "source_url too long (max 500 chars)", "overall_score": 0, "badge_level": "none", "risk_level": "critical", "findings": [], "total_findings": 0, "scanned_at": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), "scanner_version": "4.0"}
+        return {"error": "source_url too long (max 500 chars)", "overall_score": 0, "badge_level": "none", "risk_level": "unknown", "findings": [], "total_findings": 0, "scanned_at": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), "scanner_version": SCANNER_VERSION}
     
     if tool_type not in ("mcp", "skill", "gpt", "prompt"):
         tool_type = "mcp"
@@ -526,7 +565,7 @@ def scan(source_url, tool_type="mcp", name="", description="", enable_osv=False,
     # 仅允许GitHub URL扫描（非prompt类型）
     if tool_type not in ("gpt", "prompt") and not re.match(r'^https?://github\.com/[\w.-]+/[\w.-]+', source_url):
         if not re.match(r'^https?://', source_url):
-            return {"error": "Only GitHub URLs are supported for scanning", "overall_score": 0, "badge_level": "none", "risk_level": "critical", "findings": [], "total_findings": 0, "scanned_at": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), "scanner_version": "4.0"}
+            return {"error": "Only GitHub URLs are supported for scanning", "overall_score": 0, "badge_level": "none", "risk_level": "unknown", "findings": [], "total_findings": 0, "scanned_at": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), "scanner_version": SCANNER_VERSION}
     # Step 1: 获取源码
     if tool_type == "gpt":
         source_data = {"files": {}, "commit_hash": "", "gpt_url": source_url}
@@ -587,10 +626,27 @@ def scan(source_url, tool_type="mcp", name="", description="", enable_osv=False,
         except Exception:
             drift_findings = []
 
+    # Step 6d: 跨通道污点（分片重组 / 编码规避 / 跨引用逃逸 —— 单一通道扫描看不到完整恶意载荷）
+    try:
+        from .cross_channel_taint import scan_cross_channel
+        cross_channel_results = scan_cross_channel(files)
+    except Exception:
+        cross_channel_results = []
+
+    # Step 6e: 能力契约 diff（实现能力集 vs 声明 surface，超权即报）
+    try:
+        from .capability_contract import scan_capability_contract
+        capability_results = scan_capability_contract(files)
+    except Exception:
+        capability_results = []
+
     # Step 7: 评分（含 LLM 语义 findings 归因）
     scores = calculate_scores(
         static_results, dependency_results, secrets_results, poisoning_results, taint_results,
-        total_files, extra_findings=llm_results.get("findings", []) + llm_sc_results.get("findings", []) + toxic_results,
+        total_files, extra_findings=(
+            llm_results.get("findings", []) + llm_sc_results.get("findings", [])
+            + toxic_results + cross_channel_results + capability_results
+        ),
     )
 
     # 汇总去重
@@ -603,6 +659,8 @@ def scan(source_url, tool_type="mcp", name="", description="", enable_osv=False,
     for f in llm_results.get("findings", []): all_findings.append(f)
     for f in llm_sc_results.get("findings", []): all_findings.append(f)
     for f in toxic_results: all_findings.append(f)
+    for f in cross_channel_results: all_findings.append(f)
+    for f in capability_results: all_findings.append(f)
     for f in drift_findings: all_findings.append(f)
     for f in osv_findings: all_findings.append(f)
 
@@ -616,13 +674,24 @@ def scan(source_url, tool_type="mcp", name="", description="", enable_osv=False,
 
     recommendations = generate_recommendations(unique_findings, scores)
 
-    # Step 8: 合规映射（借鉴 Latteflo/mcp-scanner —— 纯报告层，
+    # Step 8: 合规映射（借鉴 Latteflo/mcp-scanner ——纯报告层，
     # findings 按 OWASP 类别聚合到 NIST CSF / ISO 27001 / PCI DSS 控制项）
     try:
         from .compliance import compliance_summary as _compliance
         compliance_results = _compliance(unique_findings)
     except Exception:
         compliance_results = {}
+
+    # Step 8b: CoSAI MCP Security v2.0 采购证据包（2026-08-12 发布）。
+    # 与 Step 8 的区别：CoSAI 回答的是"这套方案整体处于哪个安全保证级、
+    # 八维度覆盖如何"—— 企业采购评审现场真正被问的问题。本仓内部 ASI
+    # 编号与官方非同一套，故必须由这一层把证据对齐到采购方的语言。
+    # 保证级不由扫描结果自动授予：未提供部署态证据时最高只主张 L1。
+    try:
+        from .cosai_evidence import cosai_evidence_map as _cosai
+        cosai_results = _cosai(unique_findings)
+    except Exception:
+        cosai_results = {}
 
     return {
         **scores,
@@ -639,40 +708,56 @@ def scan(source_url, tool_type="mcp", name="", description="", enable_osv=False,
         "toxic_flow_scan": toxic_results,
         "baseline_drift": drift_findings,
         "compliance": compliance_results,
+        "cosai": cosai_results,
         "osv_cve": osv_findings,
         "commit_hash": source_data.get("commit_hash", ""),
         "recommendations": recommendations,
         "scanned_at": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"),
-        "scanner_version": "4.0",
+        "scanner_version": SCANNER_VERSION,
         "owasp_standard": "OWASP MCP Top 10 (2025 v0.1)",
     }
 
 
 def batch_scan(source_urls, tool_type="mcp", concurrency=3):
-    """
-    批量扫描多个工具
-    
+    """批量扫描多个工具（**真并发**，ThreadPoolExecutor）。
+
+    早期实现是 ``for`` 循环 + ``time.sleep(1)``（注释明写"暂为串行"），并发形同
+    虚设；此处改为线程池并行，与 ``batch_scanner.py`` 的并发模型一致。
+
     Args:
-        source_urls: [{"url": "...", "name": "...", "type": "mcp"}, ...]
+        source_urls: [{"url": "...", "name": "...", "type": "mcp"}, ...] 或 ["url", ...]
         tool_type: 默认工具类型
-        concurrency: 并发数（暂为串行，后续支持async）
-    
+        concurrency: 并发数（线程池 worker 数）
+
     Returns:
-        dict: 批量扫描结果汇总
+        dict: 批量扫描结果汇总（结构与旧版一致，保证 server.py 调用方无感）
     """
-    results = []
-    errors = []
+    from concurrent.futures import ThreadPoolExecutor
+
+    items = []
     for item in source_urls:
         url = item if isinstance(item, str) else item.get("url", "")
         name = "" if isinstance(item, str) else item.get("name", "")
         t = tool_type if isinstance(item, str) else item.get("type", tool_type)
+        if url:
+            items.append((url, name, t))
+
+    results = []
+    errors = []
+
+    def _one(arg):
+        url, name, t = arg
         try:
-            result = scan(url, t, name)
-            results.append(result)
-            time.sleep(1)  # 避免GitHub API限流
-        except Exception as e:
-            errors.append({"url": url, "error": str(e)})
-            time.sleep(1)
+            return {"url": url, "result": scan(url, t, name)}
+        except Exception as e:  # 单条失败不影响整体
+            return {"url": url, "error": str(e)}
+
+    with ThreadPoolExecutor(max_workers=max(1, int(concurrency))) as ex:
+        for out in ex.map(_one, items):
+            if "error" in out:
+                errors.append(out)
+            else:
+                results.append(out["result"])
 
     return {
         "total": len(source_urls),

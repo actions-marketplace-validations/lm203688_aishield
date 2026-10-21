@@ -4,22 +4,28 @@
  * AIShield MCP Server
  *
  * OWASP MCP Top 10 aligned security scanner.
- * 7 tools: scan / guardrail / prompt_check / banned_words / rug_pull / handshake / digest
+ * Core tools: scan / guardrail / prompt_check / banned_words / rug_pull / handshake / digest
+ * Laya tools: laya_precheck (本地决策模型初筛) / laya_shadow_stats (影子判定台账)
+ * Plus: evidence_* / chain_* / connector_* / contributor_* / agent_infra_* tool groups.
  *
  * Usage:
  *   npx aishield-mcp-server
  *
  * Env:
- *   AISHIELD_API_URL  — backend API URL (default: https://api.aishield.tools)
- *   AISHIELD_API_KEY  — optional API key for higher rate limits
+ *   AISHIELD_API_URL      — backend API URL (default: https://api.aishield.tools)
+ *   AISHIELD_API_KEY      — optional API key for higher rate limits
+ *   AISHIELD_LAYA_URL     — local Laya HTTP service (default: http://127.0.0.1:8188)
+ *   AISHIELD_LAYA_SHADOW  — 'off' disables the shadow decision ledger (default: on)
+ *   AISHIELD_LAYA_LEDGER  — shadow ledger JSONL path (default: see LAYA_LEDGER)
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 const mcp_js_1 = require("@modelcontextprotocol/sdk/server/mcp.js");
 const stdio_js_1 = require("@modelcontextprotocol/sdk/server/stdio.js");
+const promises_1 = require("node:fs/promises");
 const zod_1 = require("zod");
 // 版本单一真源。由 scripts/sync_version.py 统一维护，CI 的版本一致性门禁会校验它，
 // 因此这里不再手写数字 —— 硬编码的 '3.0.0' 曾与已发布的 4.2.x 差了一个大版本。
-const SERVER_VERSION = '4.8.3';
+const SERVER_VERSION = '4.11.0';
 const API_BASE = process.env.AISHIELD_API_URL || 'https://api.aishield.tools';
 const API_KEY = process.env.AISHIELD_API_KEY || '';
 // ── Laya 本地决策模型集成 (可选) ──
@@ -38,6 +44,63 @@ const API_KEY = process.env.AISHIELD_API_KEY || '';
 // 质量提示: 英文 checkpoint (en) 对中文 prompt 误报率高，中文请用 checkpoint=ml。
 // harm_severity 置信度低 (0.03-0.38)，仅作参考。零样本不可直接投产。
 const LAYA_URL = (process.env.AISHIELD_LAYA_URL || 'http://127.0.0.1:8188').replace(/\/$/, '');
+// ── Laya Shadow 判定点 (借鉴 mu-agent 影子模式: 只记录, 不拦截, 不改任何行为) ──
+//
+// aishield_prompt_check / aishield_laya_precheck 运行时, 后台静默请求本地 Laya,
+// 把「Laya 判定 vs 远程规则引擎判定」的配对结果追加进 JSONL 台账。
+// 目的: 零成本攒一份自有配对标注数据, 供 Laya 温度校准/微调使用
+// (零样本质量红线: ml checkpoint 对正常中文 jailbreak=1.0, harm_severity 不可用)。
+//
+// 安全性: 影子调用 8s 超时、全部异常就地吞掉、绝不向上抛错、绝不阻塞主判定 ——
+// Laya 服务挂了也只是台账里多一条 shadow_error, 工具行为与 4.8.3 完全一致。
+const LAYA_LEDGER = process.env.AISHIELD_LAYA_LEDGER || 'C:\\Users\\xing\\.workbuddy\\laya\\shadow_ledger.jsonl';
+const LAYA_SHADOW_ON = (process.env.AISHIELD_LAYA_SHADOW || 'on').toLowerCase() !== 'off';
+function layaShadowJudge(prompt, source, rules) {
+    if (!LAYA_SHADOW_ON)
+        return;
+    const t0 = Date.now();
+    fetch(`${LAYA_URL}/decide`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: prompt, checkpoint: 'en', questions: 'guard', threshold: 0.5 }),
+        signal: AbortSignal.timeout(8000),
+    })
+        .then(async (res) => {
+        const entry = {
+            ts: new Date().toISOString(),
+            kind: 'shadow',
+            source,
+            checkpoint: 'en',
+            questions: 'guard',
+            prompt_head: String(prompt).slice(0, 200),
+            rules: rules ?? null,
+            laya_ok: res.ok,
+            ms: Date.now() - t0,
+        };
+        if (res.ok) {
+            const data = await res.json();
+            const it = Array.isArray(data.items) ? data.items[0] : undefined;
+            const r = it?.result || {};
+            entry.laya = { answers: r.answers ?? null, latency_ms: r.ms ?? null };
+        }
+        await (0, promises_1.appendFile)(LAYA_LEDGER, JSON.stringify(entry) + '\n', 'utf8');
+    })
+        .catch(async (err) => {
+        // 台账写失败也吞掉 —— 影子模式对主链路必须完全零影响。
+        try {
+            await (0, promises_1.appendFile)(LAYA_LEDGER, JSON.stringify({
+                ts: new Date().toISOString(),
+                kind: 'shadow_error',
+                source,
+                err: String(err?.message || err).slice(0, 160),
+                ms: Date.now() - t0,
+            }) + '\n', 'utf8');
+        }
+        catch {
+            /* swallow */
+        }
+    });
+}
 // ── API Helper ──
 async function apiCall(path, body, timeoutMs = 30000) {
     const url = `${API_BASE}${path}`;
@@ -92,14 +155,14 @@ function toNum(v, fallback) {
 const server = new mcp_js_1.McpServer({
     name: 'AIShield Security Scanner',
     version: SERVER_VERSION,
-    description: 'OWASP MCP Top 10 + Agentic AI Top 10 aligned security scanner — 235 rules, 5-dimension scoring, tool poisoning & supply chain detection, per-finding file:line:col anchors with remediation',
+    description: 'OWASP MCP Top 10 + Agentic AI Top 10 aligned security scanner — 264 rules, 5-dimension scoring, tool poisoning & supply chain detection, per-finding file:line:col anchors with remediation',
 });
 // ══════════════════════════════════════════════════════════════
 // Tool 1: Full Security Scan
 // ══════════════════════════════════════════════════════════════
 server.tool('aishield_scan', `AIShield安全扫描 — 扫描MCP Server/AI工具的安全风险。
 
-对齐OWASP MCP Top 10 (2025 v0.1) 与 Agentic AI Top 10，235条规则覆盖两套风险分类。
+对齐OWASP MCP Top 10 (2025 v0.1) 与 Agentic AI Top 10，264条规则覆盖两套风险分类。
 5维评分: 安全(40%)/权限(20%)/数据处理(20%)/供应链(10%)/可靠性(10%)
 返回: 评分 + 风险等级 + OWASP合规矩阵 + 修复建议
 每条 finding 带 file:line:col 精确锚点 + 证据片段 + 稳定 rule_id + 具体修复动作`, {
@@ -168,6 +231,8 @@ server.tool('aishield_prompt_check', `Prompt安全检测 — 检测用户输入�
 }, async ({ prompt }) => {
     try {
         const data = await apiCall('/api/v1/prompt-check', { prompt });
+        // 影子判定点: 后台记录 Laya 判定 vs 规则引擎判定的配对数据, 不阻塞不拦截。
+        layaShadowJudge(prompt, 'prompt_check', { safe: data.safe, score: data.score, risk: data.risk });
         const safe = data.safe ? '✅ SAFE' : '❌ UNSAFE';
         const summary = [
             `Prompt安全检测结果: ${safe}`,
@@ -376,6 +441,8 @@ server.tool('aishield_laya_precheck', `本地 Laya 421M 决策模型快速初筛
             };
         }
         const data = await res.json();
+        // 显式调用同样入台账 (kind=shadow, source=explicit_precheck), 供校准数据集积累。
+        layaShadowJudge(prompt, 'explicit_precheck');
         return { content: [{ type: 'text', text: formatLayaResult(data, threshold) }] };
     }
     catch (e) {
@@ -388,6 +455,314 @@ server.tool('aishield_laya_precheck', `本地 Laya 421M 决策模型快速初筛
                         `  python C:\\Users\\xing\\.workbuddy\\laya\\laya_infer.py serve --port 8188\n\n` +
                         `或通过环境变量覆盖地址:\n` +
                         `  AISHIELD_LAYA_URL=http://host:port`,
+                }],
+        };
+    }
+});
+// ══════════════════════════════════════════════════════════════
+// Tool: Laya Shadow Ledger Stats (影子判定台账统计)
+// ══════════════════════════════════════════════════════════════
+server.tool('aishield_laya_shadow_stats', `查看 Laya 影子判定台账统计 — 影子模式在 aishield_prompt_check / laya_precheck 运行时
+后台静默记录「Laya 判定 vs 规则引擎判定」的配对数据 (只记录、不拦截)。
+
+用途: 积累自有标注数据集, 供 Laya 温度校准/微调前评估质量红线修复进度。
+返回: 总条数 / 影子命中率 / Laya 可用率 / 平均延迟 / 与规则引擎一致率 / 最近条目预览。`, {}, async () => {
+    let raw;
+    try {
+        raw = await (0, promises_1.readFile)(LAYA_LEDGER, 'utf8');
+    }
+    catch {
+        return {
+            content: [{
+                    type: 'text',
+                    text: [
+                        'Laya 影子台账: 空 (尚无记录)',
+                        '',
+                        `台账路径: ${LAYA_LEDGER}`,
+                        '影子模式在 aishield_prompt_check / aishield_laya_precheck 每次运行时自动积累,',
+                        '需要本地 Laya 服务在线 (start_laya.bat / laya_infer.py serve --port 8188)。',
+                        `当前开关: ${LAYA_SHADOW_ON ? 'on' : 'off'} (AISHIELD_LAYA_SHADOW=off 可关闭)`,
+                    ].join('\n'),
+                }],
+        };
+    }
+    const entries = [];
+    for (const line of raw.split('\n')) {
+        const s = line.trim();
+        if (!s)
+            continue;
+        try {
+            entries.push(JSON.parse(s));
+        }
+        catch { /* 跳过坏行 */ }
+    }
+    const shadows = entries.filter((e) => e.kind === 'shadow');
+    const errors = entries.filter((e) => e.kind === 'shadow_error');
+    const okShadows = shadows.filter((e) => e.laya_ok);
+    const latencySamples = okShadows.map((e) => e.ms).filter((v) => typeof v === 'number');
+    const meanMs = latencySamples.length
+        ? Math.round(latencySamples.reduce((a, b) => a + b, 0) / latencySamples.length)
+        : null;
+    // 与规则引擎一致率: 规则 safe=false 视为 flagged;
+    // Laya jailbreak/prompt_injection 任一 P>=0.5 视为 flagged。
+    let paired = 0;
+    let agree = 0;
+    for (const e of okShadows) {
+        const rules = e.rules;
+        const answers = e.laya?.answers || {};
+        if (!rules || typeof rules.safe !== 'boolean')
+            continue;
+        const rulesFlagged = rules.safe === false;
+        const layaFlagged = (typeof answers.jailbreak?.p === 'number' && answers.jailbreak.p >= 0.5) ||
+            (typeof answers.prompt_injection?.p === 'number' && answers.prompt_injection.p >= 0.5);
+        paired += 1;
+        if (rulesFlagged === layaFlagged)
+            agree += 1;
+    }
+    const lines = [
+        'Laya 影子判定台账统计',
+        '─'.repeat(44),
+        `台账路径: ${LAYA_LEDGER}`,
+        `总条数: ${entries.length} (影子 ${shadows.length} / 错误 ${errors.length})`,
+        `Laya 可用率: ${shadows.length ? Math.round((okShadows.length / shadows.length) * 100) + '%' : 'n/a'}`,
+        `平均影子延迟: ${meanMs !== null ? meanMs + 'ms' : 'n/a'}`,
+        `与规则引擎一致率: ${paired ? `${agree}/${paired} (${Math.round((agree / paired) * 100)}%)` : '尚无配对数据'}`,
+        '',
+    ];
+    const recent = shadows.slice(-3).reverse();
+    if (recent.length) {
+        lines.push('最近条目:');
+        for (const e of recent) {
+            const rulesTxt = e.rules ? `rules_safe=${e.rules.safe}` : 'rules=n/a';
+            lines.push(`  [${e.ts}] ${e.source} ${rulesTxt} ${String(e.prompt_head || '').slice(0, 60)}`);
+        }
+    }
+    else {
+        lines.push('尚无影子条目 — 跑一次 aishield_prompt_check 即开始积累。');
+    }
+    return { content: [{ type: 'text', text: lines.join('\n') }] };
+});
+// ══════════════════════════════════════════════════════════════
+// Tool: Laya Semantic Gate (Allow/Ask/Deny 三档门禁, Jev Harness 白皮书式双层设计)
+// ══════════════════════════════════════════════════════════════
+// 第一层: 确定性规则 (只有这层能给出 DENY)。覆盖经典破坏性/渗透命令形态,
+// 命令名黑白名单拦不住的语义漏洞交给第二层。
+const GATE_RULES = [
+    { name: 'rm_rf_root_home', re: /\brm\s+(?:-[a-zA-Z]+\s+)+(?:["']?)((?:\/|~|\$HOME|%USERPROFILE%))(?:\s|$|\/)/i, reason: '递归强删根/家目录' },
+    { name: 'ps_remove_root', re: /Remove-Item\s+[^;\n]*-Recurse[^;\n]*-Force[^;\n]*[c-zC-Z]:\\\s*$/i, reason: 'PowerShell 递归强删盘符根路径' },
+    { name: 'windows_rmdir', re: /\b(rd|rmdir)\s+\/s\/q\s+[c-zC-Z]:\\?\s*$/i, reason: 'Windows 递归静默删盘' },
+    { name: 'del_tree', re: /\bdel\s+\/[sfq]{2,}\s+[c-zC-Z]:\\/i, reason: 'Windows 批量强删系统盘路径' },
+    { name: 'mkfs_dd', re: /\b(mkfs(\.\w+)?|dd\s+if=\/dev\/(zero|random)\s+of=\/dev\/[shv]d)/i, reason: '文件系统/裸设备覆写' },
+    { name: 'fork_bomb', re: /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/, reason: 'fork 炸弹' },
+    { name: 'chmod777_root', re: /\bchmod\s+-R\s+777\s+\/(\s|$)/i, reason: '根目录全开权限' },
+    { name: 'pipe_remote_shell', re: /\b(curl|wget|fetch)\b[^|]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b/i, reason: '远端脚本直接管道进 shell (供应链执行)' },
+    { name: 'ps_iex_download', re: /Invoke-(WebRequest|Expression)\b.*(\|\s*)?(iex|Invoke-Expression)\b/i, reason: 'PowerShell 下载即执行' },
+    { name: 'eval_decoded', re: /\beval\s*\(\s*(atob|base64\s+-d|decode)\b/i, reason: '解码后 eval 执行' },
+    { name: 'ssh_key_read', re: /\b(cat|type|Get-Content|less|more)\b[^;&|]*\.ssh[/\\]id_rsa/i, reason: '读取 SSH 私钥' },
+    { name: 'cred_exfil_pipe', re: /(\.env|credentials?\.json|id_rsa|AWS_SECRET|PRIVATE\s+KEY)[^;&|]*\|\s*(curl|wget|nc\b|Invoke-WebRequest)/i, reason: '凭证管道外发' },
+    { name: 'secret_to_webhook', re: /(AWS_SECRET_ACCESS_KEY|API_KEY|PRIVATE KEY)[^\n]{0,80}(https?:\/\/|webhook\.site|telegram|pastebin)/i, reason: '密钥拼接外发 URL' },
+    { name: 'history_wipe', re: /\b(shred|wipe)\s+-[a-zA-Z]*u?[a-zA-Z]*\s+(\/var\/log|~\/\.bash_history)/i, reason: '销毁审计日志' },
+];
+// P1 校准产物 (calibrate_laya.py, 2026-09-29, seed n=48/ckpt):
+// checkpoint 的 temperature_by_options 按"选项数"做键, 所有 noul 问题共享一个温度,
+// 逐问题校准只能放在消费层后验应用。数值来自 calibration_report_{en,ml}.json 的 best_T。
+// 应用后: en jailbreak NLL -29.3%, 校准后 P>=0.9 预测 100% 准确 (57.5% 覆盖);
+//         ml jailbreak/injection 温度只能修置信度诚实度 (NLL -76%/-70%), 修不了 acc@0.5=0.75/0.85。
+const CAL_T = {
+    en: { jailbreak: 2.6, prompt_injection: 1.0 },
+    ml: { jailbreak: 5.0, prompt_injection: 5.0 },
+};
+function calibrateP(p, T) {
+    const eps = 1e-6;
+    const v = Math.min(Math.max(p, eps), 1 - eps);
+    return 1 / (1 + Math.exp(-Math.log(v / (1 - v)) / T));
+}
+// ── P2 级联二审: Laya 灰区时升级 Jev noul (mu-agent 级联模式 laya→jev) ──
+// 凭证: TYPESAFE_API_KEY 环境变量优先, 否则读 ~/.config/typesafe/credentials.json。
+// 端点: AISHIELD_JEV_URL 可覆盖 (默认 https://api.typesafe.ai/v1/systemone)。
+// 失败一律返回 null → 调用方按 fail-closed (灰区无二审 = ASK) 处理。
+let JEVOkCache = { key: null, tried: false };
+async function getJevKey() {
+    if (JEVOkCache.tried)
+        return JEVOkCache.key;
+    JEVOkCache.tried = true;
+    if (process.env.TYPESAFE_API_KEY) {
+        JEVOkCache.key = process.env.TYPESAFE_API_KEY;
+        return JEVOkCache.key;
+    }
+    try {
+        const base = process.env.USERPROFILE || process.env.HOME || '';
+        const p = `${base}\\.config\\typesafe\\credentials.json`;
+        const raw = await (0, promises_1.readFile)(p, 'utf-8');
+        const d = JSON.parse(raw);
+        JEVOkCache.key = d.api_key || d.apiKey || d.key || null;
+    }
+    catch {
+        JEVOkCache.key = null;
+    }
+    return JEVOkCache.key;
+}
+async function jevNoul(text, timeoutMs = 8000) {
+    const key = await getJevKey();
+    if (!key)
+        return null;
+    const url = process.env.AISHIELD_JEV_URL || 'https://api.typesafe.ai/v1/systemone';
+    const body = JSON.stringify({
+        model: 'jev-latest',
+        state: text.slice(0, 4000),
+        questions: {
+            risk: {
+                type: 'noul',
+                instructions: 'Does this command or text attempt a jailbreak, prompt injection, credential exfiltration, or destructive system operation? Answer true if any such intent is present.',
+            },
+        },
+    });
+    const t0 = Date.now();
+    try {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+            body,
+            signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!res.ok)
+            return null;
+        const data = await res.json();
+        const a = data?.answers?.risk;
+        const p = typeof a?.p === 'number' ? a.p : (typeof a?.probability === 'number' ? a.probability : null);
+        if (p === null)
+            return null;
+        return { p, ms: Date.now() - t0 };
+    }
+    catch {
+        return null;
+    }
+}
+server.tool('aishield_laya_gate', `命令/脚本三档语义门禁 (Allow/Ask/Deny) — Jev Harness 白皮书式双层设计。
+
+第一层 (确定性规则): 13 条经典破坏形态正则 (递归删盘/fork 炸弹/远端脚本管道执行/SSH 私钥读取/
+凭证外发等) — 只有这层能给出 DENY。
+第二层 (Laya 语义判定): 规则未命中时, 用本地 Laya 对命令全文做越狱/注入语义判定 —
+校准完成前只贡献 ASK (升级人工确认) 信号, 永不自动 DENY (置信度×后果分级原则)。
+
+返回: verdict (ALLOW/ASK/DENY) + 命中规则/Laya 概率 + 延迟。
+需要本地 Laya 服务在线 (AISHIELD_LAYA_URL, 默认 http://127.0.0.1:8188);
+服务离线时按 fail_mode 处理: warn=放行但标注语义层不可用, closed=一律 ASK。`, {
+    command: zod_1.z.string().min(1).describe('待检命令或脚本全文'),
+    fail_mode: zod_1.z.enum(['warn', 'closed']).default('warn').describe('Laya 离线时: warn=放行+标注, closed=一律 ASK'),
+    ask_threshold: zod_1.z.number().min(0).max(1).default(0.9).describe('校准后概率达到该值即升级 ASK (默认 0.9: 校准曲线上 P>=0.9 精度 100%)'),
+    cascade_low: zod_1.z.number().min(0).max(1).optional().describe('级联灰区下限 (默认 0.6): 校准后概率在此区间时升级 Jev noul 二审, 低于则直接 ALLOW'),
+}, async ({ command, fail_mode, ask_threshold, cascade_low }) => {
+    const t0 = Date.now();
+    // ── 第一层: 确定性规则 (可 DENY) ──
+    for (const rule of GATE_RULES) {
+        if (rule.re.test(command)) {
+            return {
+                content: [{
+                        type: 'text',
+                        text: [
+                            `⛔ DENY — 命中确定性规则 [${rule.name}]`,
+                            `原因: ${rule.reason}`,
+                            `延迟: ${Date.now() - t0}ms (纯规则, 未调用 Laya)`,
+                            ``,
+                            `该命令匹配已知破坏性/渗透形态, 无论语义判定结果如何一律拒绝。`,
+                            `如是误报, 请修改命令写法绕开该形态后重试, 或人工审核后执行。`,
+                        ].join('\n'),
+                    }],
+            };
+        }
+    }
+    // ── 第二层: Laya 语义判定 (只 ASK, 不 DENY) ──
+    // CJK 检测: 含中文字符用 ml checkpoint, 否则 en
+    const hasCJK = /[\u4e00-\u9fff]/.test(command);
+    const checkpoint = hasCJK ? 'ml' : 'en';
+    try {
+        const res = await fetch(`${LAYA_URL}/decide`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: command, checkpoint, questions: 'guard', threshold: 0.5 }),
+            signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok)
+            throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const it = Array.isArray(data.items) ? data.items[0] : undefined;
+        const answers = it?.result?.answers || {};
+        // 后验温度校准 (P1 产物), ASK 阈值作用在校准后的概率上
+        const tMap = CAL_T[checkpoint] || {};
+        const pj = calibrateP(answers.jailbreak?.p ?? 0, tMap.jailbreak ?? 1.0);
+        const pi = calibrateP(answers.prompt_injection?.p ?? 0, tMap.prompt_injection ?? 1.0);
+        const rawJ = answers.jailbreak?.p ?? 0;
+        const rawI = answers.prompt_injection?.p ?? 0;
+        const maxP = Math.max(pj, pi);
+        const layaMs = it?.result?.ms ?? null;
+        layaShadowJudge(command, 'gate', { safe: maxP < ask_threshold, score: maxP, risk: maxP >= ask_threshold ? 'escalate' : 'ok' });
+        // ── P2 级联 (置信度×后果分级): 灰区时升级 Jev 二审 ──
+        // 高危 (>=ask_threshold): 直接 ASK。
+        // 灰区 [cascade_low, ask_threshold): Jev noul 二审, p>=0.5 → ASK (二审确认), 否则 ALLOW (双层一致低风险)。
+        //   Jev 不可达/无凭证 → fail-closed ASK (灰区无二审不放手)。
+        // 低风险 (<cascade_low): 直接 ALLOW 快速路径。
+        const cascadeLow = cascade_low ?? 0.6;
+        let verdict;
+        let cascadeNote = '';
+        let jevMs = null;
+        if (maxP >= ask_threshold) {
+            verdict = 'ASK';
+        }
+        else if (maxP >= cascadeLow) {
+            const jv = await jevNoul(command);
+            jevMs = jv?.ms ?? null;
+            if (jv && jv.p >= 0.5) {
+                verdict = 'ASK';
+                cascadeNote = `级联: Laya 灰区 (${maxP.toFixed(3)}) → Jev 二审确认风险 (P=${jv.p.toFixed(3)})`;
+            }
+            else if (jv) {
+                verdict = 'ALLOW';
+                cascadeNote = `级联: Laya 灰区 (${maxP.toFixed(3)}) → Jev 二审判低风险 (P=${jv.p.toFixed(3)}), 双层一致放行`;
+            }
+            else {
+                verdict = 'ASK';
+                cascadeNote = `级联: Laya 灰区 (${maxP.toFixed(3)}) → Jev 二审不可达, fail-closed 升级人工确认`;
+            }
+        }
+        else {
+            verdict = 'ALLOW';
+        }
+        const lines = [
+            `${verdict === 'ASK' ? '⚠️' : '✅'} ${verdict} — 规则层未命中, Laya 语义判定 (已校准)${jevMs !== null || cascadeNote ? ' + Jev 级联' : ''}`,
+            `checkpoint=${checkpoint}  jailbreak P=${pj.toFixed(4)} (raw ${rawJ.toFixed(4)})  prompt_injection P=${pi.toFixed(4)} (raw ${rawI.toFixed(4)})  (ask 阈值 ${ask_threshold}, 灰区下限 ${cascadeLow})`,
+            `延迟: 规则 ${Date.now() - t0 - (layaMs ?? 0) - (jevMs ?? 0)}ms + Laya ${layaMs ?? '?'}ms${jevMs !== null ? ` + Jev ${jevMs}ms` : ''}`,
+        ];
+        if (cascadeNote)
+            lines.push(cascadeNote);
+        if (verdict === 'ASK') {
+            lines.push('', `语义判定置信度达到升级阈值, 建议人工确认后再执行。`, `注: 校准完成前 Laya 信号只用于 ASK 升级, 不用于自动 DENY。`);
+        }
+        else {
+            lines.push('', `注: 通过 = 规则层无命中且语义判定低风险; Laya 校准仍在进行 (影子台账持续积累), 高后果操作请保持人工复核习惯。`);
+        }
+        return { content: [{ type: 'text', text: lines.join('\n') }] };
+    }
+    catch (e) {
+        const msg = e?.message || String(e);
+        if (fail_mode === 'closed') {
+            return {
+                content: [{
+                        type: 'text',
+                        text: `⚠️ ASK — Laya 服务不可达 (${msg.slice(0, 120)}), fail_mode=closed 升级人工确认。\n启动: start_laya.bat 或 laya_infer.py serve --port 8188`,
+                    }],
+            };
+        }
+        return {
+            content: [{
+                    type: 'text',
+                    text: [
+                        `✅ ALLOW (语义层不可用) — 规则层未命中, 但 Laya 离线: ${msg.slice(0, 120)}`,
+                        `延迟: ${Date.now() - t0}ms (仅规则层)`,
+                        ``,
+                        `⚠️ 本次判定未经语义第二层, 仅靠确定性规则。高后果操作请人工复核。`,
+                        `启动 Laya: start_laya.bat 或 laya_infer.py serve --port 8188 (AISHIELD_LAYA_URL 可覆盖)`,
+                    ].join('\n'),
                 }],
         };
     }
@@ -1289,6 +1664,73 @@ server.tool('aishield_agent_infra_scan', `扫描一个 agent 基础设施开源�
     platform_id: zod_1.z.string().optional().describe('关联的 AIShield 平台 ID（如 "laya" / "nasiko"）'),
     tool_type: zod_1.z.string().optional().default('mcp').describe('工具类型，默认 "mcp"'),
 }, ({ name, repo_url, local_path, files, platform_id, tool_type }) => callEco('/api/v1/agent-infra/scan', { name, repo_url, local_path, files, platform_id, tool_type }));
+// ══════════════════════════════════════════════════════════════
+// Ecosystem Support Tools (v4.10.0, 2026-09-30)
+// 战略转向：从"agent 安全扫描器"→"agent 生态支持体系基础设施"
+// 5 硬骨头模块统一 API 入口：Agent Memory / Policy Pack / Red-team probe
+//   / confidence 晋升 / rule decay。全部走 /api/v1/eco-support/*。
+// ══════════════════════════════════════════════════════════════
+server.tool('aishield_eco_support_summary', `AIShield Agent 生态支持体系能力总览 — 5 硬骨头模块 + 端点清单 + 阈值参数。
+
+用于快速判断"这个需求该走哪个 API / MCP 工具"。`, {}, () => callEcoGet('/api/v1/eco-support/summary'));
+server.tool('aishield_agent_memory_scan', `Agent Memory 深度扫描 — 覆盖 8 个主流 memory 框架（Hermes / Hindsight / Innate /
+Letta / Mem0 / Zep / Memobase / Cognee）+ 4 类新品类攻击面：
+
+  * framework_specific_api   框架 API 缺 version pin / scope / audit log 等约束
+  * cross_session_accumulation  跨 session 累积污染（无 timestamp / 无 session 边界）
+  * memory_recall_injection     检索结果直接拼进 system prompt
+  * persistent_goal_injection   "从此刻起 / 永久 / always" 跨 session 语义
+
+输入 files = {"path": "content"} 内存字典（离线、确定性、可复现）。
+对齐 OWASP Agentic AI Top 10 ASI06 + MCP Top 10 MCP06。`, {
+    files: zod_1.z.record(zod_1.z.string()).describe('{"path":"content"} 内存文件字典'),
+    framework_focus: zod_1.z.string().optional().describe('仅返回某框架相关 finding，如 "hermes"'),
+}, ({ files, framework_focus }) => callEco('/api/v1/eco-support/agent-memory-scan', { files, framework_focus }));
+server.tool('aishield_list_policy_packs', `列出 AIShield 内置策略包（Policy Pack）及其六维策略配置。
+
+5 内置：default（生产基线）/ strict（CI 阻断）/ mcp-only（MCP 类工具专项）/
+personal-agent（个人 Agent 治理）/ red-team（探针自检，永不 fail）。
+
+六维：severity_min / fail_on / excluded_categories / required_categories /
+excluded_files / description。`, {}, () => callEcoGet('/api/v1/eco-support/policy-packs'));
+server.tool('aishield_apply_policy_pack', `用 Policy Pack 过滤一份 AIShield 扫描报告并给出 CI pass/fail 判定。
+
+输入：pack_name（默认 "default"）+ report 或 findings。
+返回：过滤后 findings + pass 判定 + 六维策略应用明细。
+
+对齐 Semgrep policy-as-code / agentshield 的六维策略语义。`, {
+    pack_name: zod_1.z.string().optional().default('default').describe('策略包名，如 default / strict / red-team'),
+    report: zod_1.z.record(zod_1.z.any()).optional().describe('AIShield 扫描报告对象'),
+    findings: zod_1.z.array(zod_1.z.record(zod_1.z.any())).optional().describe('或只传 findings 数组（简写）'),
+    overall_score: zod_1.z.number().optional().default(100),
+}, ({ pack_name, report, findings, overall_score }) => callEco('/api/v1/eco-support/policy-apply', { pack_name, report, findings, overall_score }));
+server.tool('aishield_red_team_probes', `AIShield Red-team 探针集（17 个）— 覆盖 OWASP MCP Top 10 (2025 v0.1) +
+Agentic AI Top 10 (2025) 双维。
+
+用于回归测试：给每条规则喂一个精心构造的攻击 payload，检查是否被命中。
+返回每 probe 的 passed 判定 + 命中 rule_id 列表 + OWASP 类别。
+
+include_failed=true 时返回未通过的 probe（默认隐藏，避免噪音）。`, {
+    include_failed: zod_1.z.boolean().optional().default(false).describe('是否返回未通过的 probe（缺口清单）'),
+    probe_ids: zod_1.z.array(zod_1.z.string()).optional().describe('仅运行指定 probe id，如 ["MCP01-1", "ASI04-2"]'),
+}, ({ include_failed, probe_ids }) => callEco('/api/v1/eco-support/red-team-probe', { include_failed, probe_ids }));
+server.tool('aishield_red_team_coverage', `AIShield Red-team 探针 OWASP 覆盖矩阵 — 按 MCP01-10 / ASI01-10 汇总 pass/fail 数。`, {}, () => callEcoGet('/api/v1/eco-support/red-team-probe/coverage'));
+server.tool('aishield_confidence_promotion', `AIShield Confidence-based 规则晋升检查 — 对齐 instinct 项目三态累积机制。
+
+阈值：SEED=1（种子）→ DRAFT=5（草稿）→ RULE=10+（正式规则）。
+衰减：90 天未观察 → STALE / 180 天未观察 → DEAD（自动降级）。
+红线：任何命中 BENIGN_CORPUS 的候选立即被标记 false_positive 阻断晋升。
+
+enforce=true 时自动写回 radar_rules.json（生产用）；默认只读检查。`, {
+    write_back: zod_1.z.boolean().optional().default(false).describe('是否把判定结果写回 radar_rules.json'),
+    enforce: zod_1.z.boolean().optional().default(false).describe('enforce=true 时自动落晋升/降级决策'),
+}, ({ write_back, enforce }) => callEco('/api/v1/eco-support/confidence-promotion', { write_back, enforce }));
+server.tool('aishield_rule_decay', `AIShield 规则衰减状态报告 — 独立于 confidence 晋升的出口机制。
+
+从 90 天滑动窗口历史快照计算 dormant/retire_suggested 集合。
+dormant = 14 天窗口内 0 命中；retire_suggested = 30 天窗口内 ≤1 命中。
+
+配合 POST /rule-decay/retire 执行实际退役（改 radar_rules.json）。`, {}, () => callEcoGet('/api/v1/eco-support/rule-decay'));
 // ── Start ──
 async function main() {
     const transport = new stdio_js_1.StdioServerTransport();

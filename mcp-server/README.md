@@ -1,7 +1,8 @@
 # AIShield MCP Server
 
 Security scanner for AI Agent tools, aligned with **OWASP MCP Top 10** and
-**OWASP Agentic AI Top 10 (ASI)**. 201 local rules, 5-dimension scoring.
+**OWASP Agentic AI Top 10 (ASI)**. 264 local rules (MCP type) / 264 rules
+(Skill type), 5-dimension scoring.
 
 > `owasp_category` values `ASI01`–`ASI10` are AIShield's **internal** category IDs, not the
 > official OWASP Top 10 for Agentic Applications (2026) identifiers. Only `ASI01`/`ASI02`/`ASI03`
@@ -48,7 +49,7 @@ npx aishield-mcp-server
 
 | Tool | Description |
 |------|-------------|
-| `aishield_scan` | Full security scan — OWASP MCP Top 10 + Agentic AI Top 10, 235 rules, 5-dimension scoring |
+| `aishield_scan` | Full security scan — OWASP MCP Top 10 + Agentic AI Top 10, 264 rules, 5-dimension scoring |
 | `aishield_guardrail` | Pre-install safety check — pass/block verdict with score |
 | `aishield_prompt_check` | Prompt injection detection — Chinese + English |
 | `aishield_banned_words` | Chinese content compliance — 6 platform rules |
@@ -56,6 +57,8 @@ npx aishield-mcp-server
 | `aishield_handshake` | MCP config review — `npx -y` risk, sensitive env vars, over-long tool descriptions |
 | `aishield_digest` | Compact trust digest — a few hundred bytes + a content fingerprint, so an agent can answer "can I trust this?" every turn without re-pulling the full report. Its `risk` is never lighter than the worst finding present (high findings are never reported as "safe") and plaintext credentials are never echoed back |
 | `aishield_laya_precheck` | Local Laya 421M decision-model pre-filter — calibrated probabilities for jailbreak / injection / sensitive-data / topic-classification. Non-generative, ~500 ms per call, zero cost, data never leaves the machine. Complement to the remote aishield scan: cheap inline guardrail before a scan, batch offline pre-filter. Fails soft (returns a startup hint) when the Laya HTTP service is down. English checkpoint has high false-positive rate on Chinese text — use `checkpoint=ml` for Chinese. |
+| `aishield_laya_gate` | Command/script three-tier semantic gate (Allow/Ask/Deny) — Jev Harness whitepaper-style two-layer design. Layer 1: 13 deterministic regex rules for classic destructive/penetration shapes (only this layer can emit DENY). Layer 2: Laya semantic judgment — contributes ASK (escalate to human) only, never auto-DENY. Returns verdict + matched rule / Laya probability + latency. Needs local Laya service (`AISHIELD_LAYA_URL`, default `http://127.0.0.1:8188`); `fail_mode`: `warn` (pass + flag) / `closed` (always ASK when Laya is down). |
+| `aishield_laya_shadow_stats` | View Laya shadow-judgment ledger stats — shadow mode silently records "Laya judgment vs rule-engine judgment" pairs while `aishield_prompt_check` / `aishield_laya_precheck` run (records only, never blocks). Builds a proprietary labeled dataset for Laya temperature-calibration / fine-tuning quality-red-line tracking. Returns total count / shadow hit-rate / Laya availability / avg latency / agreement-with-rule-engine / recent-entry preview. |
 
 ### Trust Attestation (credential issue / verify / revoke)
 
@@ -145,7 +148,7 @@ HMAC-SHA256 chained audit + OCSF 1.1 event classes + STIX 2.1 observables + ATT&
 
 | Tool | Description |
 |------|-------------|
-| `aishield_personal_did_create` | Create or fetch a Personal Agent Identity (PAI DID, `did:aishield:pa:*`). Idempotent. |
+| `aishield_personal_did_create` | Create or fetch a Personal Agent Identity (PAI DID, `did:key`). Idempotent. |
 | `aishield_personal_instance_register` | Register a personal agent instance (e.g. "Alice's Muse on iOS") under her PAI DID. Revoke per-instance independently. |
 | `aishield_personal_ticket_create` | Sign a capability ticket (action allowlist + scope + TTL) for one instance. Server HMAC-sealed, independently verifiable. |
 | `aishield_personal_budget_check` | Pre-flight budget + risk check. Returns `allow` / `confirm` (quote-first) / `block` / `denied` verdict. |
@@ -195,6 +198,24 @@ Meta Muse、xAI Grok Bot 与 NVIDIA Developer Platform 的真实 REST 接入，�
 | `aishield_agent_infra_targets` | List all agent-infrastructure / developer-platform scan targets (`family=infrastructure|developer`: nvidia-dev, laya, nasiko, agent-desktop, …). |
 | `aishield_agent_infra_scan` | Scan one project and return `report` + `mcp_adapter_skeleton` + `secondary_rd_checklist`. Input is one of `repo_url` / `local_path` / `files` (in-memory dict, fully offline and deterministic). |
 
+### Ecosystem Support — Agent 生态支持体系 (v4.10.0, 2026-09-30)
+
+战略转向：AIShield 从"agent 安全扫描器"演进到"agent 生态支持体系基础设施"。
+以下 7 个工具把 5 硬骨头模块统一装进 MCP 入口 —— Agent Memory 深度扫描 /
+Policy Pack / Red-team probe / confidence 晋升 / rule decay。全部走
+`/api/v1/eco-support/*` 前缀，纯静态、零依赖、离线可跑。
+
+| Tool | Description |
+|---|---|
+| `aishield_eco_support_summary` | Capability overview: 5 modules, endpoints, thresholds, principles. Use first to figure out which tool fits a need. |
+| `aishield_agent_memory_scan` | Agent Memory 深度扫描 — 8 frameworks (Hermes / Hindsight / Innate / Letta / Mem0 / Zep / Memobase / Cognee) + 4 attack categories (framework_specific_api / cross_session_accumulation / memory_recall_injection / persistent_goal_injection). Aligns OWASP ASI06 + MCP06. Input is a `files` dict (path → content), fully offline. |
+| `aishield_list_policy_packs` | List 5 built-in policy packs (default / strict / mcp-only / personal-agent / red-team) and their six-dimension policy config (severity_min / fail_on / excluded_categories / required_categories / excluded_files / description). |
+| `aishield_apply_policy_pack` | Apply a policy pack to a scan report: filter findings + return pass/fail verdict. Semgrep policy-as-code / agentshield six-dimension alignment. |
+| `aishield_red_team_probes` | Run the 17 red-team probes aligned with OWASP MCP Top 10 + Agentic AI Top 10. `include_failed=true` exposes real coverage gaps. |
+| `aishield_red_team_coverage` | OWASP coverage matrix aggregated by MCP01-10 / ASI01-10 with per-category pass/fail counts. |
+| `aishield_confidence_promotion` | Confidence-based rule promotion check (instinct-aligned): SEED=1 → DRAFT=5 → RULE=10+. Decay: 90d STALE / 180d DEAD. BENIGN_CORPUS red line blocks promotion. `enforce=true` writes back to radar_rules.json. |
+| `aishield_rule_decay` | Independent rule decay state (exit mechanism, distinct from promotion entry). Computes dormant (14-day zero-hit) and retire_suggested (30-day ≤1 hit) from 90-day rolling snapshots. |
+
 ### Ship Gate (10-state release lifecycle)
 
 | Tool | Description |
@@ -214,34 +235,38 @@ Meta Muse、xAI Grok Bot 与 NVIDIA Developer Platform 的真实 REST 接入，�
 | Category | Rules | Description |
 |----------|-------|-------------|
 | MCP01 | 16 | Improper Token & Secret Management |
-| MCP02 | 12 | Privilege Scope Creep |
-| MCP03 | 8 | Tool Poisoning |
-| MCP04 | 12 | Supply Chain Attack & Dependency Tampering |
-| MCP05 | 24 | Command Injection & Execution |
-| MCP06 | 13 | Intent Flow Subversion / Prompt Injection |
-| MCP07 | 8 | Insufficient Authentication & Authorization |
+| MCP02 | 14 | Privilege Scope Creep |
+| MCP03 | 11 | Tool Poisoning |
+ Tool Poisoning |
+| MCP04 | 13 | Supply Chain Attack & Dependency Tampering |
+| MCP05 | 27 | Command Injection & Execution |
+| MCP06 | 15 | Intent Flow Subversion / Prompt Injection |
+ Intent Flow Subversion / Prompt Injection |
+| MCP07 | 10 | Insufficient Authentication & Authorization |
 | MCP08 | 6 | Lack of Audit & Observability |
-| MCP09 | 6 | Shadow MCP Servers |
+| MCP09 | 8 | Shadow MCP Servers |
 | MCP10 | 8 | Context Injection & Over-Sharing |
 
-Subtotal: **235 rules**
+Subtotal: **128 MCP rules**
 
 ## OWASP Agentic AI Top 10 (ASI) Coverage
 
 | Category | Rules | Description |
 |----------|-------|-------------|
-| ASI01 | 6 | Goal and Instruction Manipulation |
+| ASI01 | 8 | Goal and Instruction Manipulation |
+ Goal and Instruction Manipulation |
 | ASI02 | 6 | Tool Misuse |
 | ASI03 | 8 | Excessive Agency |
 | ASI04 | 6 | Memory Manipulation |
 | ASI05 | 6 | Agent Identity and Trust |
-| ASI06 | 6 | Agent Communication and Supply Chain |
-| ASI07 | 6 | Unbounded Resource Consumption |
-| ASI08 | 6 | Observability and Monitoring Gaps |
+| ASI06 | 13 | Agent Communication and Supply Chain |
+ Agent Communication and Supply Chain |
+| ASI07 | 8 | Unbounded Resource Consumption |
+| ASI08 | 8 | Observability and Monitoring Gaps |
 | ASI09 | 6 | Cascading Failures & Multi-Agent Risks |
 | ASI10 | 6 | Rogue Agent & Human-Autonomy Boundary |
 
-Subtotal: **235 rules**
+Subtotal: **75 ASI rules**
 
 ## Other rule sets
 
@@ -252,11 +277,16 @@ Subtotal: **235 rules**
 | Threat-intel generated | 8 | `data/generated_rules.json` — regenerated by the intel workflow |
 | Tech-Radar promoted | 19 | `data/radar_rules.json` — promoted after the rule-promotion gate |
 
-Static baseline: **235 rules** (113 MCP + 62 ASI + 11 sandbox + 22 Chinese)
+Static baseline: **237 rules** (128 MCP + 75 ASI + 12 sandbox + 22 Chinese)
 
-**Total: 235 rules** (MCP type) / **262 rules** (Skill type)
+**Total: 264 rules** (MCP type) / **291 rules** (Skill type)
 
 The Skill total adds 27 skill-specific rules on top of the MCP set.
+
+> Authoritative numbers come from `scripts/rule_count_gate.py --json`
+> (also surfaced as `rules_breakdown` on `GET /api/v1/health`). Do not
+> hand-edit the per-category breakdown above — regenerate it whenever rules
+> are added or removed.
 
 > The two dynamic sets are loaded at startup from JSON files in `data/`. If a
 > deployment has an older copy of those files, `GET /api/v1/health` reports the
@@ -276,7 +306,7 @@ commit of `github.com/lm203688/aishield` that ran on GitHub Actions, and is
 signed by sigstore. Verify it rather than trusting the version number:
 
 ```bash
-npm install aishield-mcp-server@4.8.3
+npm install aishield-mcp-server@4.11.0
 npm audit signatures          # npm >= 9.5
 ```
 

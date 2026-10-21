@@ -23,6 +23,7 @@ import sys
 import sysconfig
 import threading
 from urllib.parse import parse_qs
+import urllib.parse
 
 _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -82,6 +83,24 @@ def _import_specialist():
 def _import_kyad():
     from eco import kyad_compat
     return kyad_compat
+
+
+def _import_identity():
+    from eco import identity
+    return identity
+
+
+def _append_event_safe(event: str, did: str = "", actor: str = "",
+                       result: str = "ok", reason: str = ""):
+    """在 API 层留一条身份审计事件；审计写不进绝不能拖垮主流程。"""
+    try:
+        ident = _import_identity()
+        return ident._append_event(event, did, actor=actor,
+                                   result=result, reason=reason)
+    except Exception as exc:                       # pragma: no cover
+        return {"ts": "", "event": event, "did": did, "actor": actor,
+                "result": "event_write_failed",
+                "reason": f"{type(exc).__name__}: {exc}"}
 
 
 def _import_evidence_bundle():
@@ -233,12 +252,299 @@ def _specialist_register(data: dict) -> dict:
             url=data.get("url", ""),
             provider=data.get("provider", ""),
             description=data.get("description", ""),
-            publisher_did=data.get("publisher_did", "did:aishield:trust-service"),
+            publisher_did=data.get("publisher_did") or _import_agent_card().get_signer_did(),
             extra=data.get("extra"),
         )
         return rec, 201
     except ValueError as e:
         return {"error": str(e)}, 400
+
+
+def _identity_token_issue(data: dict) -> dict:
+    """POST /api/v1/identity/registration-token —— 领一枚注册凭据（绑定 owner）。
+
+    身份注册必须可归属、可撤销；裸端点注册只会留下一堆谁也删不掉的脏 DID。
+    凭据明文只在响应里出现一次，服务端只存 sha256。
+    """
+    ident = _import_identity()
+    owner = (data.get("owner") or data.get("agent_id") or "").strip()
+    if not owner:
+        return {"error": "missing required field: owner"}, 400
+    ttl = data.get("ttl_seconds")
+    if ttl is not None:
+        try:
+            ttl = int(ttl)
+        except (TypeError, ValueError):
+            return {"error": "ttl_seconds must be an int"}, 400
+    try:
+        issued = ident.RegistrationTokenAuthority().issue(owner, ttl=ttl)
+    except ValueError as e:
+        return {"error": str(e)}, 400
+    _append_event_safe("registration_token.issue", actor=owner)
+    return {"token": issued["token"], "token_id": issued["token_id"],
+            "owner": issued["owner"], "expires_at": issued["expires_at"]}, 201
+
+
+def _identity_register(data: dict) -> dict:
+    """POST /api/v1/identity/register —— Agent 身份注册（必须带注册凭据）。
+
+    2026-10-03：``api/static/.well-known/agent.json``（对外发布的 agent card）里
+    就挂着这个端点，但 server.py 的 do_POST 分发链上从来没有它 —— 外部 agent 照
+    卡调用只会吃 404。eco/identity.py 的 AgentRegistration 一直是好的，缺的只是
+    接线。这里补上，契约与卡片才不会再次撒谎。
+
+    同一轮里把「裸注册」也堵上了：现在必须先领 registration-token（绑定 owner），
+    注册时凭据一次性消费。否则注册表永远只有写入没有回收。
+    """
+    ident = _import_identity()
+    reg = ident.AgentRegistration()
+    name = (data.get("name") or "").strip()
+    if not name:
+        return {"error": "missing required field: name"}, 400
+    owner = (data.get("owner") or data.get("agent_id") or "").strip()
+    did = (data.get("did") or "").strip() or None
+    if did is not None and not isinstance(did, str):
+        return {"error": "did must be a string"}, 400
+    token = data.get("registration_token") or data.get("token")
+    if not token or not isinstance(token, str):
+        return {"error": "missing required field: registration_token"}, 401
+    try:
+        agent = reg.register(
+            name=name,
+            did=did,
+            public_key=data.get("public_key"),
+            capabilities=data.get("capabilities") or [],
+            owner=owner,
+            registration_token=token,
+        )
+    except ident.IdentityAuthError as e:
+        return {"error": str(e)}, 401
+    except ident.IdentityForbidden as e:
+        return {"error": str(e)}, 403
+    except ValueError as e:
+        return {"error": str(e)}, 409
+    return {"success": True, "agent": agent}, 201
+
+
+def _identity_revoke(did: str, owner: str = "", revoke_token: str = "") -> dict:
+    """DELETE /api/v1/identity/agents/{did} —— 注销自己的身份锚点。"""
+    ident = _import_identity()
+    try:
+        ok = ident.AgentRegistration().revoke_agent(
+            did, owner=owner, revoke_token=revoke_token)
+    except ident.IdentityForbidden as e:
+        return {"error": str(e)}, 403
+    if ok is None:
+        return {"error": "Agent not found", "did": did}, 404
+    if not ok:
+        return {"success": True, "did": did, "status": "inactive",
+                "result": "already inactive"}, 200
+    return {"success": True, "did": did, "status": "inactive"}, 200
+
+
+def _identity_list() -> dict:
+    """GET /api/v1/identity/agents —— 已注册 Agent 列表。"""
+    ident = _import_identity()
+    items = ident.AgentRegistration().list_agents()
+    # 对外只给 public_view：revoke_token_hash 漏出去等于把注销权送人
+    items = [ident.AgentRegistration().public_view(a) for a in items]
+    return {"success": True, "count": len(items), "agents": items}, 200
+
+
+def _identity_get(did: str) -> dict:
+    """GET /api/v1/identity/agents/{did} —— 单个 Agent 身份详情（脱敏视图）。"""
+    ident = _import_identity()
+    agent = ident.AgentRegistration().get_agent(did)
+    if not agent:
+        return {"success": False, "error": "Agent not found", "did": did}, 404
+    return {"success": True,
+            "agent": ident.AgentRegistration().public_view(agent)}, 200
+
+
+def _intent_mandate_issue(data: dict) -> tuple[dict, int]:
+    """POST /api/v1/intent/mandates —— 签一张 agent 意图授权 mandate。
+
+    对齐 AP2 的 Intent/Cart/Payment 三段式里最前面的那段：agent 在**行动之前**
+    先签下一张有时效、有上限、有资源边界的意图券，执行方拿着券才能放行。
+    没有这张券，agent 的每个动作都是"黑箱自证"。
+
+    鉴权沿用 L1 的凭据：did 必须已注册、owner 必须一致 —— 否则任何人都能拿
+    别人的 DID 签一张"授权转账 10 万"的券。
+    """
+    from eco import intent_mandate as im
+
+    did = str(data.get("agent_did") or "").strip()
+    owner = str(data.get("owner") or "").strip()
+    action = str(data.get("action") or "").strip()
+    if not did or not owner or not action:
+        return {"error": "agent_did, owner and action are required"}, 400
+    agent = _import_identity().AgentRegistration().get_agent(did)
+    if not agent:
+        return {"success": False, "error": f"agent not found: {did}"}, 404
+    if str(agent.get("owner") or "") != owner:
+        return {"success": False, "error": "owner does not match the agent record"}, 403
+    constraints = data.get("constraints") or {}
+    if not isinstance(constraints, dict):
+        return {"error": "constraints must be an object"}, 400
+    # ttl 严格解析：0 / 负数 / 非数字都必须 400。
+    # 拿 int(v, default=300) 那种兜底写法会把 ttl=0 静默改成 300 ——
+    # 等于把"拒绝一个空窗授权"变成"签出一张有效期 300 秒的券"，拒绝必须真拒绝。
+    try:
+        ttl = int(data.get("ttl", 300))
+    except (TypeError, ValueError):
+        return {"error": "ttl must be an integer second within (0, 86400]"}, 400
+    if ttl <= 0 or ttl > 86400:
+        return {"error": "ttl must be within (0, 86400]"}, 400
+    try:
+        res = im.IntentMandate().issue(
+            did, action, constraints=constraints, ttl=ttl,
+            request=data.get("request") or {})
+    except RuntimeError as e:
+        # 签名密钥没备好（生产默认还是 hmac 对称密钥）→ 503 而不是 200 空壳
+        return {"success": False, "error": str(e)}, 503
+    except ValueError as e:
+        return {"success": False, "error": str(e)}, 400
+    return {"success": True, "mandate_id": res["mandate_id"], "token": res["token"],
+            "kid": res["kid"], "subject": res["subject"], "action": res["action"],
+            "constraints": res["constraints"], "expires_at": res["expires_at"]}, 201
+
+
+def _intent_mandate_verify(data: dict) -> tuple[dict, int]:
+    """POST /api/v1/intent/mandates/verify —— 公开验一张 mandate 的签名。
+
+    只验签名与结构，不查重放、不看约束：这一档给"离线对账"用 —— 执行方手里
+    有 JWKS 就能自己判真伪，不必来回问服务端。
+    """
+    from eco import intent_mandate as im
+
+    token = str(data.get("token") or "").strip()
+    if not token:
+        return {"error": "token is required"}, 400
+    return im.IntentMandate().verify(token), 200
+
+
+def _intent_mandate_evaluate(data: dict) -> tuple[dict, int]:
+    """POST /api/v1/intent/mandates/evaluate —— 完整五道闸门后再放行。
+
+    签名 → 结构 → 过期 → 约束 → 重放。执行侧真正该调的是这个：只验签名等于
+    允许一张过期/超上限/已被用过的券继续花钱。
+    """
+    from eco import intent_mandate as im
+
+    token = str(data.get("token") or "").strip()
+    if not token:
+        return {"error": "token is required"}, 400
+    res = im.IntentMandate().evaluate(token, data.get("request") or {})
+    if res.get("_load_error"):
+        return {"success": False, "error": res["_load_error"]}, 503
+    # 账本损坏 = 服务端自己 hasn't determined，不是券有问题 → 503 而非 403
+    if res.get("code") == im.CODE_LEDGER_ERROR:
+        return {"success": False, "error": res["reason"]}, 503
+    return res, 200 if res.get("valid") else 403
+
+
+def _identity_jwks() -> tuple[dict, int]:
+    """GET /api/v1/identity/jwks —— 对外公钥发现（RFC 7517 JWKS）。
+
+    只输出非对称 Ed25519 公钥。当前活跃密钥若是 HMAC 对称密钥，按安全红线
+    拒绝发布（返回 keys=[] + 诊断），**绝不**把那个 "public_key" 当公钥发出去
+    —— 它其实是签名密钥本身。
+    """
+    from eco import verifiable_identity as vi
+    try:
+        return vi.jwks(), 200
+    except Exception as e:
+        return {"error": str(e)}, 500
+
+
+def _identity_credential_issue(data: dict) -> tuple[dict, int]:
+    """POST /api/v1/identity/credentials/issue —— 签发 agent 可验证身份凭证。
+
+    鉴权沿用身份锚点闭环的三段式，第三环是**身份凭证签发令牌**（注册成功时
+    由 register 一并返回，一次性、绑定 did+owner）。
+
+    为什么不是 registration_token：注册凭据在 register() 里就已经 consume 掉
+    了，拿它来换 VC 必然 401（#367 第一版实测复现）；而且「注册」和「签发身份
+    凭证」是两件事，共用一枚凭据等于让一枚凭据同时打通两个动作。
+
+    裸端点签发 = 任何人都能冒充任意 agent 拿一张"官方"凭证。
+    """
+    ident = _import_identity()
+    did = str(data.get("did") or "").strip()
+    owner = str(data.get("owner") or "").strip()
+    token = str(data.get("identity_token") or "").strip()
+    if not did or not owner or not token:
+        return {"error": "did, owner and identity_token are required"}, 400
+    agent = ident.AgentRegistration().get_agent(did)
+    if not agent:
+        return {"success": False, "error": f"agent not found: {did}"}, 404
+    if str(agent.get("owner") or "") != owner:
+        return {"success": False, "error": "owner does not match the agent record"}, 403
+    try:
+        ident.AgentRegistration().consume_identity_token(did, token, owner=owner)
+    except ident.IdentityAuthError as e:
+        return {"success": False, "error": str(e)}, 401
+    except ident.IdentityForbidden as e:
+        return {"success": False, "error": str(e)}, 403
+    from eco import verifiable_identity as vi
+    try:
+        cred = vi.issue_credential(did, data.get("claims") or {},
+                                   int(data.get("ttl") or 86400))
+    except RuntimeError as e:
+        return {"success": False, "error": str(e)}, 503
+    return {"success": True, **cred}, 201
+
+
+def _identity_credential_verify(data: dict) -> tuple[dict, int]:
+    """POST /api/v1/identity/credentials/verify —— 公开验证一枚凭证。
+
+    验签离线可完成；除销是唯一在线依赖，且实时读盘（不做进程内缓存）。
+    """
+    token = str(data.get("token") or "").strip()
+    if not token:
+        return {"success": False, "error": "token is required"}, 400
+    from eco import verifiable_identity as vi
+    return {"success": True, **vi.verify(token)}, 200
+
+
+def _identity_credential_revoke(data: dict) -> tuple[dict, int]:
+    """POST /api/v1/identity/credentials/revoke —— 除销一枚凭证（仅属主）。"""
+    ident = _import_identity()
+    did = str(data.get("did") or "").strip()
+    owner = str(data.get("owner") or "").strip()
+    cid = str(data.get("credential_id") or "").strip()
+    if not did or not owner or not cid:
+        return {"success": False, "error": "did, owner and credential_id are required"}, 400
+    agent = ident.AgentRegistration().get_agent(did)
+    if not agent:
+        return {"success": False, "error": f"agent not found: {did}"}, 404
+    if str(agent.get("owner") or "") != owner:
+        return {"success": False, "error": "owner does not match the agent record"}, 403
+    from eco import verifiable_identity as vi
+    if vi.revoke(cid):
+        return {"success": True, "revoked": True, "credential_id": cid}, 200
+    return {"success": True, "already_revoked": True, "credential_id": cid}, 200
+
+def handle_delete(path: str, query: dict | None = None) -> tuple[dict, int]:
+    """DELETE 分发入口（__DELETE__，2026-10-03 随身份注销闭环新增）。
+
+    目前只承载身份注销：``DELETE /api/v1/identity/agents/{did}``。归属参数
+    可以从 query（``?owner=``）或 JSON body 取，命令行 curl 不带 body 也能用。
+    """
+    q = query or {}
+    m = re.match(r"^/api/v1/identity/agents/([^/]+)$", path)
+    if not m:
+        return {"error": "Not found", "path": path}, 404
+    did = urllib.parse.unquote(m.group(1))
+    return _identity_revoke(did, _first(q, "owner"), _first(q, "revoke_token"))
+
+
+def _first(q: dict, key: str) -> str:
+    """query 取值：?owner=a 或 ?owner=a&owner=b 都取第一个。"""
+    v = q.get(key) if isinstance(q, dict) else None
+    if isinstance(v, list):
+        v = v[0] if v else ""
+    return v if isinstance(v, str) else ("" if v is None else str(v))
 
 
 def _specialist_renew(agent_id: str) -> dict:
@@ -508,6 +814,18 @@ def handle_get(path: str, query: str = ""):
                 "transitions": {k: sorted(v) for k, v in sg.STATE_TRANSITIONS.items()},
                 "schema": "ship-gate/1.0"}, 200
 
+    # ── Identity Registry（agent card 承诺过的端点，2026-10-03 补接线）──
+    if path == "/api/v1/identity/agents":
+        return _identity_list()
+    if path == "/api/v1/identity/jwks":
+        return _identity_jwks()
+    if path == "/api/v1/identity/registration-token":
+        return {"error": "POST /api/v1/identity/registration-token"}, 405
+
+    m = re.match(r"^/api/v1/identity/agents/([^/]+)$", path)
+    if m:
+        return _identity_get(m.group(1))
+
     # ── ERC-8004 查询 ──
     if path == "/api/v1/identity/wallets":
         return {"docs": "POST /api/v1/identity/erc8004/wrap to wrap wallet into DID"}, 200
@@ -623,6 +941,27 @@ def handle_post(path: str, data: dict):
     m = re.match(r"^/api/v1/specialist/agents/([^/]+)/revoke$", path)
     if m:
         return _specialist_revoke(m.group(1), data.get("reason", ""))
+
+    # ── Identity Registry（agent card 承诺过的端点，2026-10-03 补接线）──
+    if path == "/api/v1/identity/registration-token":
+        return _identity_token_issue(data)
+
+    if path == "/api/v1/identity/register":
+        return _identity_register(data)
+    if path == "/api/v1/identity/credentials/issue":
+        return _identity_credential_issue(data)
+    if path == "/api/v1/identity/credentials/verify":
+        return _identity_credential_verify(data)
+    elif path == "/api/v1/identity/credentials/revoke":
+        return _identity_credential_revoke(data)
+
+    # ── L3 意图授权（Intent Mandate，对齐 AP2 / Verifiable Intent）──
+    if path == "/api/v1/intent/mandates":
+        return _intent_mandate_issue(data)
+    if path == "/api/v1/intent/mandates/verify":
+        return _intent_mandate_verify(data)
+    elif path == "/api/v1/intent/mandates/evaluate":
+        return _intent_mandate_evaluate(data)
 
     # ── KYA / ERC-8004 ──
     if path == "/api/v1/identity/kyad/export":

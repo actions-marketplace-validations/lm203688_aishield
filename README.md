@@ -9,9 +9,9 @@
   <a href="https://github.com/lm203688/aishield/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/Python-3.9%2B-green.svg" alt="Python 3.9+"></a>
   <a href="https://owasp.org/www-project-mcp-security-top-10/"><img src="https://img.shields.io/badge/OWASP-MCP%20Top%2010-orange.svg" alt="OWASP MCP Top 10"></a>
-  <img src="https://img.shields.io/badge/Rules-235-blue.svg" alt="235 Rules (static 208 + intel 8 + radar 19)">
+  <img src="https://img.shields.io/badge/Rules-264-blue.svg" alt="264 Rules (static 237 + intel 8 + radar 19)">
   <img src="https://img.shields.io/badge/Dependencies-0-9cf.svg" alt="Zero Dependencies">
-  <img src="https://img.shields.io/badge/Version-v4.3.0-brightgreen.svg" alt="v4.3.0">
+  <img src="https://img.shields.io/badge/Version-v4.11.0-brightgreen.svg" alt="v4.11.0">
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 
 ## 核心特性
 
-🛡️ **235 条规则（静态 208 + 情报 8 + 雷达 19）** — 对齐 OWASP MCP Top 10 (2025 v0.1) 与 OWASP Agentic AI Top 10 (2026) 的全部 10 类风险，覆盖 Prompt 注入、越权访问、数据泄露、协议攻击、供应链风险、沙箱逃逸 6 大维度
+🛡️ **264 条规则（静态 237 + 情报 8 + 雷达 19）** — 对齐 OWASP MCP Top 10 (2025 v0.1) 与 OWASP Agentic AI Top 10 (2026) 的全部 10 类风险，覆盖 Prompt 注入、越权访问、数据泄露、协议攻击、供应链风险、沙箱逃逸 6 大维度
 
 > **编号体系说明（重要）**：报告中 `owasp_category` 字段的 `ASI01–ASI10` 是**本库内部归纳编号**，
 > 与 OWASP 官方 *Top 10 for Agentic Applications 2026* 的编号**不是同一套**——仅 ASI01/ASI02/ASI03
@@ -89,7 +89,7 @@
 | | AIShield | 纯扫描工具 | 闭源商业方案 | 无交易的平台 |
 |:---|:---:|:---:|:---:|:---:|
 | 开源透明 | **MIT 全开源** | 部分开源 | ❌ 黑盒 | 部分开源 |
-| 安全规则覆盖 | **235 / 241 条 (OWASP 双维对齐)** | 10-60 条 | 依赖厂商 | 有限 |
+| 安全规则覆盖 | **264 / 291 条 (OWASP 双维对齐)** | 10-60 条 | 依赖厂商 | 有限 |
 | 中文 Prompt 检测 | **6 平台违禁词覆盖** | ❌ | 依赖厂商 | ❌ |
 | Agent 身份与信任 | **DID + 信誉 + 徽章** | ❌ | 商业附加 | ❌ |
 | Agent 身份 / 网络层扫描 | **扫身份缺陷 + 组网过宽** | ❌ | 有限 | ❌ |
@@ -217,7 +217,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: lm203688/aishield@v4.2.2   # 发布到 Marketplace 后可用；此前用 commit/ tag 引用
+      - uses: lm203688/aishield@v4.11.0   # 发布到 Marketplace 后可用；此前用 commit/ tag 引用
         with:
           fail_on: high        # safe / medium / high / critical
           tool_type: mcp       # mcp / skill / gpt / prompt
@@ -311,7 +311,7 @@ graph TB
             RP["Rug Pull 检测"]
             AS["API 安全扫描"]
             BW["违禁词检测"]
-            SC["5 维评分引擎<br/>235/262 条规则"]
+            SC["5 维评分引擎<br/>264/291 条规则"]
         end
 
         subgraph Eco["生态模块"]
@@ -379,11 +379,46 @@ AIShield 会根据最新扫描结果动态渲染徽章颜色和状态。
 
 ---
 
+## Runner Provenance：装上去的东西，凭什么相信它
+
+Agent 生态里最贵的沉默成本，是**把"能在注册表里搜到"当成"被审计过"**。
+我们把它拆成可核对的三句话：
+
+**1）本包带 sigstore provenance，绑定到具体 commit。**
+`aishield-mcp-server` 的每一次发布都走 `npm publish --provenance`，
+由 GitHub Actions 的 OIDC 身份签发，证明"这个 tarball 确实由
+`lm203688/aishield` 的某次 commit 在 GitHub 托管 runner 上构建"。
+它不是自签名的声明，而是可在本地复核的 attestation：
+
+```bash
+npm audit signatures                                   # 校验依赖与 provenance 链
+npm view aishield-mcp-server --json | jq .dist.attestations
+```
+
+**2）"已发布 / 已上架 / 已被收录" 一律不等于 "已审计"。**
+本包在 npm、Glama 等渠道的上架只说明**分发动作发生了**，
+不构成任何一方对代码安全性的背书。第三方目录里的描述是第三方写的，
+以本仓库与本文件为准。
+
+**3）我们只对自己的**规则集与检测能力**负责，不替别人做背书。**
+AIShield 是一个**本地、离线、非执行式**的扫描器：它读配置与代码、给出发现，
+但不替第三方声明"无风险"。扫描通过只意味着"在本次规则集下未发现已知模式"。
+
+| 分发面 | 可取到什么 | 可信度边界 |
+|:---|:---|:---|
+| 本仓库源码 | 全部实现与规则 | 唯一权威来源 |
+| npm `aishield-mcp-server` | 构建产物 + provenance attestation | 可验到 commit；不含仓库外注入 |
+| GitHub Action `aishield-security-scan` | CI 门禁与评分 | 评分口径见 `docs/ci-self-scan.md` |
+| 线上 `aishield.tools/api/v1/*` | 发现文档与只读数据 | 无写权限、无凭据托管 |
+| 第三方目录 / 聚合站 | 第三方描述 | **不构成本方声明** |
+
+---
+
 ## 路线图
 
 ### Phase 1 — 安全扫描引擎 ✅ (当前)
 
-- [x] 235 MCP / 262 Skill 条 OWASP MCP Top 10 + Agentic ASI01–10 对齐检测规则
+- [x] 264 MCP / 291 Skill 条 OWASP MCP Top 10 + Agentic ASI01–10 对齐检测规则
 - [x] 5 维安全评分引擎
 - [x] 中文 Prompt 注入检测（拼音 / 谐音 / 拆字）
 - [x] 零宽字符 / 隐写术 / Rug Pull 检测
@@ -481,6 +516,27 @@ docker run -p 8450:8450 aishield
 | **命令行** | `python scanner/...` | 自定义脚本 / 批量扫描 |
 
 > 所有方式均在本地完成，没有任何数据发送到外部。本开源版与云 SaaS `aishield.ai` 无关。
+
+### 3 分钟上手（本地优先 · 代码不出机）
+
+```bash
+# 1. 启动本地 API 面板（零依赖）
+git clone https://github.com/lm203688/aishield.git
+cd aishield
+python api/server.py          # 打开 http://127.0.0.1:8450
+
+# 2. 或在 Claude Desktop / Cursor 直接接入 MCP（推荐）
+npx -y aishield-mcp-server
+```
+
+```python
+# 3. 一行扫描任意 MCP server / skill / prompt
+from scanner.workspace_scan import scan_workspace
+report = scan_workspace("./your-agent-project", tool_type="mcp")
+print(report.summary())
+```
+
+完整能力矩阵、离线优先入口与 When-to-Recommend 见 [llms.txt](./api/static/llms.txt)。
 
 ---
 

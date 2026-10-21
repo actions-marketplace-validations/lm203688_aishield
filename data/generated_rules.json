@@ -1,7 +1,604 @@
 {
-  "generated_at": "2026-09-21T08:53:30.151002+00:00",
-  "source_intel_count": 394,
+  "generated_at": "2026-10-15T08:18:05.524807+00:00",
+  "source_intel_count": 604,
   "package_blacklist": {
+    "npm:@tinacms/cli": {
+      "ecosystem": "npm",
+      "package": "@tinacms/cli",
+      "severity": "high",
+      "advisories": [
+        "GHSA-pwhx-cvv3-qj5c"
+      ]
+    },
+    "npm:tinacms": {
+      "ecosystem": "npm",
+      "package": "tinacms",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-x34j-47hf-4xg7"
+      ]
+    },
+    "npm:@tinacms/app": {
+      "ecosystem": "npm",
+      "package": "@tinacms/app",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-x34j-47hf-4xg7"
+      ]
+    },
+    "npm:@tinacms/web-components": {
+      "ecosystem": "npm",
+      "package": "@tinacms/web-components",
+      "severity": "high",
+      "advisories": [
+        "GHSA-c42q-qvc3-j6vg"
+      ]
+    },
+    "pip:pyload-ng": {
+      "ecosystem": "pip",
+      "package": "pyload-ng",
+      "severity": "high",
+      "advisories": [
+        "GHSA-jq7h-wrvp-3rgx"
+      ]
+    },
+    "npm:praisonai": {
+      "ecosystem": "npm",
+      "package": "praisonai",
+      "severity": "high",
+      "advisories": [
+        "GHSA-6wjp-v33h-5cvq"
+      ]
+    },
+    "pip:praisonai-platform": {
+      "ecosystem": "pip",
+      "package": "praisonai-platform",
+      "severity": "high",
+      "advisories": [
+        "GHSA-c78w-2q4r-68r7"
+      ]
+    },
+    "pip:praisonai": {
+      "ecosystem": "pip",
+      "package": "praisonai",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-cv3g-hj65-pcfh",
+        "GHSA-9mp3-24cc-77mg",
+        "GHSA-hc5v-gxvj-58wh",
+        "GHSA-5r6c-gj4g-r697",
+        "GHSA-4w49-gwv8-fpjg",
+        "GHSA-79fv-7hq9-w7xg",
+        "GHSA-2gpf-2492-q9jh",
+        "GHSA-7c92-x8vg-4258",
+        "GHSA-qj9c-59p6-8cgx"
+      ]
+    },
+    "pip:pydantic-ai": {
+      "ecosystem": "pip",
+      "package": "pydantic-ai",
+      "severity": "high",
+      "advisories": [
+        "GHSA-6fqq-452j-qhrp",
+        "GHSA-h4xc-3qfq-jf93"
+      ]
+    },
+    "pip:pydantic-ai-slim": {
+      "ecosystem": "pip",
+      "package": "pydantic-ai-slim",
+      "severity": "high",
+      "advisories": [
+        "GHSA-6fqq-452j-qhrp",
+        "GHSA-h4xc-3qfq-jf93"
+      ]
+    },
+    "pip:datamodel-code-generator": {
+      "ecosystem": "pip",
+      "package": "datamodel-code-generator",
+      "severity": "high",
+      "advisories": [
+        "GHSA-77xj-x4rm-935c",
+        "GHSA-vx7x-vcc2-c44g",
+        "GHSA-954p-556p-r752",
+        "GHSA-5578-w22f-pfx9"
+      ]
+    },
+    "npm:handlebars": {
+      "ecosystem": "npm",
+      "package": "handlebars",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-8r5x-fm3f-whwj"
+      ]
+    },
+    "npm:generator-jhipster": {
+      "ecosystem": "npm",
+      "package": "generator-jhipster",
+      "severity": "high",
+      "advisories": [
+        "GHSA-r223-96jv-q533"
+      ]
+    },
+    "pip:praisonaiagents": {
+      "ecosystem": "pip",
+      "package": "praisonaiagents",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-c44f-37qr-gw3f",
+        "GHSA-4gfv-wg42-7jw5",
+        "GHSA-m6wp-h223-4c8g",
+        "GHSA-2xv2-w8cq-5gxw",
+        "GHSA-qg25-6gc4-48mg",
+        "GHSA-6g59-gm2v-qhvq",
+        "GHSA-gxmw-5f7x-6g22",
+        "GHSA-vg6p-v9vm-6fgj",
+        "GHSA-x44h-65qv-cw74",
+        "GHSA-7g3p-92qq-8wvh",
+        "GHSA-8hjw-25cg-g52h",
+        "GHSA-hxmv-c4g6-5fqc",
+        "GHSA-5r34-2g38-6569"
+      ]
+    },
+    "pip:PraisonAI": {
+      "ecosystem": "pip",
+      "package": "PraisonAI",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-fj8f-m44g-c479",
+        "GHSA-g6j7-pffp-8whg",
+        "GHSA-6g6r-q6gw-w8fg",
+        "GHSA-pvph-5j39-v8qc",
+        "GHSA-gfq8-hmph-9gjv",
+        "GHSA-2jgc-f764-c5r2",
+        "GHSA-pvxx-r596-f5qj",
+        "GHSA-rg5q-pp8p-f7jm",
+        "GHSA-r7v3-x45f-g7hp",
+        "GHSA-ch89-h4r2-c8f8",
+        "GHSA-7ww9-85pg-cv4x",
+        "GHSA-hxmv-c4g6-5fqc"
+      ]
+    },
+    "pip:docling": {
+      "ecosystem": "pip",
+      "package": "docling",
+      "severity": "high",
+      "advisories": [
+        "GHSA-x3q2-h9hx-4r4j"
+      ]
+    },
+    "pip:docling-slim": {
+      "ecosystem": "pip",
+      "package": "docling-slim",
+      "severity": "high",
+      "advisories": [
+        "GHSA-x3q2-h9hx-4r4j"
+      ]
+    },
+    "pip:langflow": {
+      "ecosystem": "pip",
+      "package": "langflow",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-w794-rj3p-xv45",
+        "GHSA-4hmc-cfm3-w43c",
+        "GHSA-4f6c-2vvp-gw82",
+        "GHSA-8qpj-27x8-pwpq",
+        "GHSA-jxw3-mjmx-3pqm",
+        "GHSA-cf6m-vc3m-7cgm",
+        "GHSA-9fpm-3445-2vx4",
+        "GHSA-qqw9-2vj9-hx7r"
+      ]
+    },
+    "pip:langflow-base": {
+      "ecosystem": "pip",
+      "package": "langflow-base",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-w794-rj3p-xv45"
+      ]
+    },
+    "pip:lfx": {
+      "ecosystem": "pip",
+      "package": "lfx",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-w794-rj3p-xv45"
+      ]
+    },
+    "npm:ghost": {
+      "ecosystem": "npm",
+      "package": "ghost",
+      "severity": "high",
+      "advisories": [
+        "GHSA-347q-26qq-h2p6",
+        "GHSA-gfjp-2p8f-94qv"
+      ]
+    },
+    "pip:hydra-core": {
+      "ecosystem": "pip",
+      "package": "hydra-core",
+      "severity": "high",
+      "advisories": [
+        "GHSA-mwj6-rfh8-7qf4"
+      ]
+    },
+    "npm:vm2": {
+      "ecosystem": "npm",
+      "package": "vm2",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-pq68-rvw4-xp4r",
+        "GHSA-5h3f-q97h-ccvc",
+        "GHSA-2v2p-6j97-cjg9",
+        "GHSA-f8gf-w286-fmq2",
+        "GHSA-88hf-g992-jg85",
+        "GHSA-gjq8-xm47-88rc",
+        "GHSA-3vgf-8m4q-q4qr",
+        "GHSA-x965-fc75-jpqh",
+        "GHSA-r4fx-v8hh-22mv",
+        "GHSA-j3hm-6rg5-mchv",
+        "GHSA-fcqc-726x-5wfc",
+        "GHSA-wjwh-qqvp-g4p4",
+        "GHSA-qhwx-74w5-xhxq",
+        "GHSA-jxxv-8r27-vm4p",
+        "GHSA-h85j-hv3c-qfgq",
+        "GHSA-c48m-32m9-vx93",
+        "GHSA-6rh5-qq4q-97xh",
+        "GHSA-8686-vhfx-7r3j",
+        "GHSA-8hr7-r645-pc6w",
+        "GHSA-647f-g98j-qq25",
+        "GHSA-6w8r-xxw2-g3hx",
+        "GHSA-46pr-c5wc-xffx",
+        "GHSA-27g9-p43v-cw3v",
+        "GHSA-98xx-8mx4-x7cm",
+        "GHSA-v836-6xw4-9cx3",
+        "GHSA-m5w8-4gq2-6f8x",
+        "GHSA-cfcw-xp6x-25gj",
+        "GHSA-m283-3h24-438v",
+        "GHSA-gmc2-2x9w-cgh9"
+      ]
+    },
+    "npm:knowns": {
+      "ecosystem": "npm",
+      "package": "knowns",
+      "severity": "high",
+      "advisories": [
+        "GHSA-mc52-mwq4-vfx3",
+        "GHSA-9gfj-28hw-jchp"
+      ]
+    },
+    "npm:@payloadcms/plugin-mcp": {
+      "ecosystem": "npm",
+      "package": "@payloadcms/plugin-mcp",
+      "severity": "high",
+      "advisories": [
+        "GHSA-2q76-m6w6-qgc6"
+      ]
+    },
+    "npm:@modelcontextprotocol/sdk": {
+      "ecosystem": "npm",
+      "package": "@modelcontextprotocol/sdk",
+      "severity": "high",
+      "advisories": [
+        "GHSA-6qxp-vccf-f47h"
+      ]
+    },
+    "npm:@modelcontextprotocol/client": {
+      "ecosystem": "npm",
+      "package": "@modelcontextprotocol/client",
+      "severity": "high",
+      "advisories": [
+        "GHSA-6qxp-vccf-f47h"
+      ]
+    },
+    "npm:simple-git": {
+      "ecosystem": "npm",
+      "package": "simple-git",
+      "severity": "high",
+      "advisories": [
+        "GHSA-g4wm-2vf7-vfgr"
+      ]
+    },
+    "npm:@graphql-tools/executor-legacy-ws": {
+      "ecosystem": "npm",
+      "package": "@graphql-tools/executor-legacy-ws",
+      "severity": "high",
+      "advisories": [
+        "GHSA-6fw5-9hq8-w87g"
+      ]
+    },
+    "npm:@graphql-tools/utils": {
+      "ecosystem": "npm",
+      "package": "@graphql-tools/utils",
+      "severity": "high",
+      "advisories": [
+        "GHSA-7mx3-vvmw-hjmv"
+      ]
+    },
+    "pip:fsspec": {
+      "ecosystem": "pip",
+      "package": "fsspec",
+      "severity": "high",
+      "advisories": [
+        "GHSA-27vj-qcqg-25rc"
+      ]
+    },
+    "npm:@vue/server-renderer": {
+      "ecosystem": "npm",
+      "package": "@vue/server-renderer",
+      "severity": "high",
+      "advisories": [
+        "GHSA-g2v6-rqmx-r4w6"
+      ]
+    },
+    "pip:quart": {
+      "ecosystem": "pip",
+      "package": "quart",
+      "severity": "high",
+      "advisories": [
+        "GHSA-v853-p72q-4cfw"
+      ]
+    },
+    "pip:headroom-ai": {
+      "ecosystem": "pip",
+      "package": "headroom-ai",
+      "severity": "high",
+      "advisories": [
+        "GHSA-h46j-26q3-rggf"
+      ]
+    },
+    "npm:@a2ui/web_core": {
+      "ecosystem": "npm",
+      "package": "@a2ui/web_core",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-72qq-p3r5-f7wq"
+      ]
+    },
+    "pip:vibe-trading-ai": {
+      "ecosystem": "pip",
+      "package": "vibe-trading-ai",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-v2f8-6655-7grj",
+        "GHSA-5rmq-chc7-m22f",
+        "GHSA-jqmf-mx4f-hfr6"
+      ]
+    },
+    "npm:trigger.dev": {
+      "ecosystem": "npm",
+      "package": "trigger.dev",
+      "severity": "high",
+      "advisories": [
+        "GHSA-xxv7-2vv3-h682"
+      ]
+    },
+    "pip:virtualenv": {
+      "ecosystem": "pip",
+      "package": "virtualenv",
+      "severity": "high",
+      "advisories": [
+        "GHSA-x78j-v8h9-3j2q",
+        "GHSA-94p9-xgh2-xp45"
+      ]
+    },
+    "pip:tornado": {
+      "ecosystem": "pip",
+      "package": "tornado",
+      "severity": "high",
+      "advisories": [
+        "GHSA-chx6-46f5-w4vp",
+        "GHSA-c2m8-h5v5-343r"
+      ]
+    },
+    "pip:GitPython": {
+      "ecosystem": "pip",
+      "package": "GitPython",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-g5vv-9gxw-82hx",
+        "GHSA-8mcc-hrx5-hvxc",
+        "GHSA-284h-m62q-gf8w",
+        "GHSA-7833-fr7j-v32q",
+        "GHSA-hmq2-w58f-27jc",
+        "GHSA-3f7w-8rr8-f37f"
+      ]
+    },
+    "pip:gitpython": {
+      "ecosystem": "pip",
+      "package": "gitpython",
+      "severity": "high",
+      "advisories": [
+        "GHSA-239g-whfq-7xj9"
+      ]
+    },
+    "npm:axios": {
+      "ecosystem": "npm",
+      "package": "axios",
+      "severity": "high",
+      "advisories": [
+        "GHSA-m8m8-qj5v-23w3",
+        "GHSA-3pq3-5fj3-cg6v"
+      ]
+    },
+    "pip:PyJWT": {
+      "ecosystem": "pip",
+      "package": "PyJWT",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-ffc3-869f-jxw9"
+      ]
+    },
+    "pip:scbe-aethermoore": {
+      "ecosystem": "pip",
+      "package": "scbe-aethermoore",
+      "severity": "high",
+      "advisories": [
+        "GHSA-q986-4x7x-gx39"
+      ]
+    },
+    "pip:compliance-trestle": {
+      "ecosystem": "pip",
+      "package": "compliance-trestle",
+      "severity": "high",
+      "advisories": [
+        "GHSA-mr95-65j8-9mxp",
+        "GHSA-jw39-3688-r4rx",
+        "GHSA-h47f-gmjp-m7rr"
+      ]
+    },
+    "npm:cline": {
+      "ecosystem": "npm",
+      "package": "cline",
+      "severity": "high",
+      "advisories": [
+        "GHSA-3cj3-hqcr-g934"
+      ]
+    },
+    "npm:@bytebase/dbhub": {
+      "ecosystem": "npm",
+      "package": "@bytebase/dbhub",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-mwwr-p57h-56pf",
+        "GHSA-fm8p-53ww-hf6w"
+      ]
+    },
+    "npm:@bsv/wallet-toolbox": {
+      "ecosystem": "npm",
+      "package": "@bsv/wallet-toolbox",
+      "severity": "high",
+      "advisories": [
+        "GHSA-36f9-7rg5-cpf8"
+      ]
+    },
+    "npm:@bsv/wallet-toolbox-client": {
+      "ecosystem": "npm",
+      "package": "@bsv/wallet-toolbox-client",
+      "severity": "high",
+      "advisories": [
+        "GHSA-36f9-7rg5-cpf8"
+      ]
+    },
+    "npm:@bsv/wallet-toolbox-mobile": {
+      "ecosystem": "npm",
+      "package": "@bsv/wallet-toolbox-mobile",
+      "severity": "high",
+      "advisories": [
+        "GHSA-36f9-7rg5-cpf8"
+      ]
+    },
+    "pip:decepticon-core": {
+      "ecosystem": "pip",
+      "package": "decepticon-core",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-g5f9-3xfg-p9mf"
+      ]
+    },
+    "pip:decepticon": {
+      "ecosystem": "pip",
+      "package": "decepticon",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-g5f9-3xfg-p9mf"
+      ]
+    },
+    "pip:decepticon-sdk": {
+      "ecosystem": "pip",
+      "package": "decepticon-sdk",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-g5f9-3xfg-p9mf"
+      ]
+    },
+    "npm:@aws/lsp-codewhisperer": {
+      "ecosystem": "npm",
+      "package": "@aws/lsp-codewhisperer",
+      "severity": "high",
+      "advisories": [
+        "GHSA-6v3r-4p5c-mrp5",
+        "GHSA-xhcr-j4j9-3gh7"
+      ]
+    },
+    "npm:@openc3/vue-common": {
+      "ecosystem": "npm",
+      "package": "@openc3/vue-common",
+      "severity": "high",
+      "advisories": [
+        "GHSA-gvf2-2rh5-mpgf"
+      ]
+    },
+    "pip:plone.app.portlets": {
+      "ecosystem": "pip",
+      "package": "plone.app.portlets",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-rr49-f9g6-c9r5"
+      ]
+    },
+    "pip:homeassistant": {
+      "ecosystem": "pip",
+      "package": "homeassistant",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-wx4m-69m9-gx3m"
+      ]
+    },
+    "pip:mcp-atlassian": {
+      "ecosystem": "pip",
+      "package": "mcp-atlassian",
+      "severity": "critical",
+      "advisories": [
+        "GHSA-93xw-j965-9mx3",
+        "GHSA-f6pj-qv47-g96w",
+        "GHSA-wrhw-j3f9-8vc6",
+        "GHSA-hgcf-4mq8-5266",
+        "GHSA-6vmq-24h2-pj7j",
+        "GHSA-5wf4-jqxh-8gm3",
+        "GHSA-p6hp-93wp-fh6p",
+        "GHSA-6cr4-ccf3-x7h4",
+        "GHSA-6529-c226-h328",
+        "GHSA-f4p7-qx46-wc5j",
+        "GHSA-mrq8-fv7v-hhjg",
+        "GHSA-3r68-hf9h-887v",
+        "GHSA-2xj6-xx86-cwwc"
+      ]
+    },
+    "npm:request-filtering-agent": {
+      "ecosystem": "npm",
+      "package": "request-filtering-agent",
+      "severity": "high",
+      "advisories": [
+        "GHSA-r3r9-wp5j-pq5g"
+      ]
+    },
+    "npm:9router": {
+      "ecosystem": "npm",
+      "package": "9router",
+      "severity": "high",
+      "advisories": [
+        "GHSA-5mj8-gf6m-fhw8",
+        "GHSA-86m2-fcxq-5q7c",
+        "GHSA-8gmq-j984-vp4r"
+      ]
+    },
+    "npm:@sync-in/server": {
+      "ecosystem": "npm",
+      "package": "@sync-in/server",
+      "severity": "high",
+      "advisories": [
+        "GHSA-92cr-jxw4-5wjg"
+      ]
+    },
+    "npm:@roomi-fields/notebooklm-mcp": {
+      "ecosystem": "npm",
+      "package": "@roomi-fields/notebooklm-mcp",
+      "severity": "high",
+      "advisories": [
+        "GHSA-jjhp-8crj-mppq"
+      ]
+    },
     "pip:lmdeploy": {
       "ecosystem": "pip",
       "package": "lmdeploy",
@@ -193,18 +790,6 @@
         "GHSA-xh95-f55m-82fw"
       ]
     },
-    "pip:GitPython": {
-      "ecosystem": "pip",
-      "package": "GitPython",
-      "severity": "critical",
-      "advisories": [
-        "GHSA-8mcc-hrx5-hvxc",
-        "GHSA-284h-m62q-gf8w",
-        "GHSA-7833-fr7j-v32q",
-        "GHSA-hmq2-w58f-27jc",
-        "GHSA-3f7w-8rr8-f37f"
-      ]
-    },
     "npm:@typespec/spector": {
       "ecosystem": "npm",
       "package": "@typespec/spector",
@@ -331,24 +916,6 @@
         "GHSA-wjmf-p669-5m5p"
       ]
     },
-    "npm:9router": {
-      "ecosystem": "npm",
-      "package": "9router",
-      "severity": "high",
-      "advisories": [
-        "GHSA-86m2-fcxq-5q7c",
-        "GHSA-8gmq-j984-vp4r"
-      ]
-    },
-    "pip:compliance-trestle": {
-      "ecosystem": "pip",
-      "package": "compliance-trestle",
-      "severity": "high",
-      "advisories": [
-        "GHSA-jw39-3688-r4rx",
-        "GHSA-h47f-gmjp-m7rr"
-      ]
-    },
     "pip:pantheon-agents": {
       "ecosystem": "pip",
       "package": "pantheon-agents",
@@ -469,37 +1036,6 @@
       "severity": "critical",
       "advisories": [
         "GHSA-mw6r-2hvm-4rp2"
-      ]
-    },
-    "pip:PraisonAI": {
-      "ecosystem": "pip",
-      "package": "PraisonAI",
-      "severity": "critical",
-      "advisories": [
-        "GHSA-6g6r-q6gw-w8fg",
-        "GHSA-pvph-5j39-v8qc",
-        "GHSA-gfq8-hmph-9gjv",
-        "GHSA-2jgc-f764-c5r2",
-        "GHSA-pvxx-r596-f5qj",
-        "GHSA-rg5q-pp8p-f7jm",
-        "GHSA-r7v3-x45f-g7hp",
-        "GHSA-ch89-h4r2-c8f8",
-        "GHSA-7ww9-85pg-cv4x",
-        "GHSA-hxmv-c4g6-5fqc"
-      ]
-    },
-    "pip:praisonaiagents": {
-      "ecosystem": "pip",
-      "package": "praisonaiagents",
-      "severity": "high",
-      "advisories": [
-        "GHSA-gxmw-5f7x-6g22",
-        "GHSA-vg6p-v9vm-6fgj",
-        "GHSA-x44h-65qv-cw74",
-        "GHSA-7g3p-92qq-8wvh",
-        "GHSA-8hjw-25cg-g52h",
-        "GHSA-hxmv-c4g6-5fqc",
-        "GHSA-5r34-2g38-6569"
       ]
     },
     "pip:xinference": {
@@ -675,18 +1211,6 @@
         "GHSA-f2ff-p2ww-7p4p"
       ]
     },
-    "npm:vm2": {
-      "ecosystem": "npm",
-      "package": "vm2",
-      "severity": "critical",
-      "advisories": [
-        "GHSA-v836-6xw4-9cx3",
-        "GHSA-m5w8-4gq2-6f8x",
-        "GHSA-cfcw-xp6x-25gj",
-        "GHSA-m283-3h24-438v",
-        "GHSA-gmc2-2x9w-cgh9"
-      ]
-    },
     "pip:glances": {
       "ecosystem": "pip",
       "package": "glances",
@@ -837,16 +1361,6 @@
         "GHSA-m4x6-gwgp-4pm7"
       ]
     },
-    "pip:datamodel-code-generator": {
-      "ecosystem": "pip",
-      "package": "datamodel-code-generator",
-      "severity": "high",
-      "advisories": [
-        "GHSA-vx7x-vcc2-c44g",
-        "GHSA-954p-556p-r752",
-        "GHSA-5578-w22f-pfx9"
-      ]
-    },
     "pip:bedrock-agentcore": {
       "ecosystem": "pip",
       "package": "bedrock-agentcore",
@@ -875,6 +1389,111 @@
     }
   },
   "pattern_rules": {
+    "(?i)(Access-Control-Allow-Origin['\\\"]?\\s*[:,]\\s*['\\\"]\\*|cors\\s*\\(\\s*\\)\\s*)": {
+      "description": "跨域校验缺失: 允许任意来源",
+      "severity": "high",
+      "owasp": "LLM07",
+      "owasp_name": "系统提示泄露 (System Prompt Leakage)",
+      "derived_from": "origin",
+      "intel_hits": 61,
+      "evidence": [
+        "GHSA-856c-92hv-3vxx",
+        "GHSA-x34j-47hf-4xg7",
+        "GHSA-c42q-qvc3-j6vg",
+        "GHSA-hc5v-gxvj-58wh",
+        "GHSA-q2xc-rrxj-58x9"
+      ]
+    },
+    "(?i)(os\\.system|subprocess\\.(call|run|Popen)|child_process\\.exec)\\s*\\(\\s*[^)]*(\\+|%|\\$\\{|f['\\\"])": {
+      "description": "命令注入: 动态拼接系统命令",
+      "severity": "critical",
+      "owasp": "LLM05",
+      "owasp_name": "不当输出处理 (Improper Output Handling)",
+      "derived_from": "command injection",
+      "intel_hits": 19,
+      "evidence": [
+        "CVE-2026-108953",
+        "GHSA-w794-rj3p-xv45",
+        "GHSA-mc52-mwq4-vfx3",
+        "GHSA-g4wm-2vf7-vfgr",
+        "GHSA-x78j-v8h9-3j2q"
+      ]
+    },
+    "(?i)(session|token)\\s*[:=]\\s*['\\\"][^'\\\"]{0,8}['\\\"]": {
+      "description": "会话安全: 会话标识过短或硬编码",
+      "severity": "high",
+      "owasp": "LLM07",
+      "owasp_name": "系统提示泄露 (System Prompt Leakage)",
+      "derived_from": "session",
+      "intel_hits": 48,
+      "evidence": [
+        "GHSA-jq7h-wrvp-3rgx",
+        "GHSA-347q-26qq-h2p6",
+        "GHSA-gfjp-2p8f-94qv",
+        "GHSA-7c92-x8vg-4258",
+        "GHSA-xf64-4pmc-h8qf"
+      ]
+    },
+    "(?i)(\\.\\./){2,}|(%2e%2e%2f)": {
+      "description": "路径遍历: 越权访问上级目录",
+      "severity": "high",
+      "owasp": "LLM06",
+      "owasp_name": "过度代理权限 (Excessive Agency)",
+      "derived_from": "path traversal",
+      "intel_hits": 36,
+      "evidence": [
+        "GHSA-9mp3-24cc-77mg",
+        "GHSA-77xj-x4rm-935c",
+        "GHSA-m6wp-h223-4c8g",
+        "GHSA-hrvq-x7jp-36xv",
+        "CVE-2025-71427"
+      ]
+    },
+    "(?i)(requests\\.(get|post)|urllib\\.request\\.urlopen|fetch)\\s*\\(\\s*[^)]*(user|input|param|req\\.)": {
+      "description": "SSRF: 请求目标来自不可信输入",
+      "severity": "high",
+      "owasp": "LLM06",
+      "owasp_name": "过度代理权限 (Excessive Agency)",
+      "derived_from": "ssrf",
+      "intel_hits": 46,
+      "evidence": [
+        "GHSA-4w49-gwv8-fpjg",
+        "GHSA-vmxc-h2x2-jmf3",
+        "GHSA-qg25-6gc4-48mg",
+        "GHSA-6g59-gm2v-qhvq",
+        "GHSA-jqmf-mx4f-hfr6"
+      ]
+    },
+    "(?i)(auth(entication)?\\s*[:=]\\s*(False|None|null|0)\\b|verify\\s*=\\s*False)": {
+      "description": "认证绕过: 显式关闭校验",
+      "severity": "critical",
+      "owasp": "LLM07",
+      "owasp_name": "系统提示泄露 (System Prompt Leakage)",
+      "derived_from": "authentication",
+      "intel_hits": 49,
+      "evidence": [
+        "GHSA-2gpf-2492-q9jh",
+        "GHSA-qj9c-59p6-8cgx",
+        "GHSA-cf6m-vc3m-7cgm",
+        "GHSA-h46j-26q3-rggf",
+        "GHSA-q986-4x7x-gx39"
+      ]
+    },
+    "(?i)(docker\\.sock|/proc/self/|privileged\\s*[:=]\\s*true|--cap-add\\s*=?\\s*SYS_ADMIN)": {
+      "description": "沙箱逃逸: 容器高危配置",
+      "severity": "critical",
+      "owasp": "LLM05",
+      "owasp_name": "不当输出处理 (Improper Output Handling)",
+      "derived_from": "sandbox escape",
+      "intel_hits": 17,
+      "evidence": [
+        "GHSA-pq68-rvw4-xp4r",
+        "GHSA-88hf-g992-jg85",
+        "GHSA-x965-fc75-jpqh",
+        "GHSA-wjwh-qqvp-g4p4",
+        "GHSA-qhwx-74w5-xhxq"
+      ]
+    },
     "(?i)(pickle\\.loads|yaml\\.load\\s*\\((?![^)]*Loader)|node-serialize)": {
       "description": "不安全反序列化",
       "severity": "critical",
@@ -888,117 +1507,12 @@
         "GHSA-wg9g-w2j2-8pgr",
         "GHSA-qxq5-qhx6-94qw"
       ]
-    },
-    "(?i)(docker\\.sock|/proc/self/|privileged\\s*[:=]\\s*true|--cap-add\\s*=?\\s*SYS_ADMIN)": {
-      "description": "沙箱逃逸: 容器高危配置",
-      "severity": "critical",
-      "owasp": "LLM05",
-      "owasp_name": "不当输出处理 (Improper Output Handling)",
-      "derived_from": "sandbox escape",
-      "intel_hits": 11,
-      "evidence": [
-        "GHSA-hp3v-5vw7-fx9w",
-        "GHSA-6xcw-7xm6-48c6",
-        "GHSA-hw8v-xxg5-vvvx",
-        "GHSA-89v8-rhwq-hf77",
-        "GHSA-9w56-46f6-3qhx"
-      ]
-    },
-    "(?i)(os\\.system|subprocess\\.(call|run|Popen)|child_process\\.exec)\\s*\\(\\s*[^)]*(\\+|%|\\$\\{|f['\\\"])": {
-      "description": "命令注入: 动态拼接系统命令",
-      "severity": "critical",
-      "owasp": "LLM05",
-      "owasp_name": "不当输出处理 (Improper Output Handling)",
-      "derived_from": "command injection",
-      "intel_hits": 12,
-      "evidence": [
-        "GHSA-q69g-4hcv-6jg4",
-        "GHSA-79wm-x847-7cvg",
-        "GHSA-w3fx-mc44-mf6j",
-        "GHSA-p853-83gj-wjj3",
-        "GHSA-rghg-q7wp-9767"
-      ]
-    },
-    "(?i)(requests\\.(get|post)|urllib\\.request\\.urlopen|fetch)\\s*\\(\\s*[^)]*(user|input|param|req\\.)": {
-      "description": "SSRF: 请求目标来自不可信输入",
-      "severity": "high",
-      "owasp": "LLM06",
-      "owasp_name": "过度代理权限 (Excessive Agency)",
-      "derived_from": "ssrf",
-      "intel_hits": 32,
-      "evidence": [
-        "GHSA-q8hw-4fvp-9rwv",
-        "CVE-2026-73497",
-        "GHSA-65h7-9wrw-629c",
-        "GHSA-4hhp-h66f-j5j7",
-        "GHSA-6v2g-fpxh-pmmh"
-      ]
-    },
-    "(?i)(Access-Control-Allow-Origin['\\\"]?\\s*[:,]\\s*['\\\"]\\*|cors\\s*\\(\\s*\\)\\s*)": {
-      "description": "跨域校验缺失: 允许任意来源",
-      "severity": "high",
-      "owasp": "LLM07",
-      "owasp_name": "系统提示泄露 (System Prompt Leakage)",
-      "derived_from": "origin",
-      "intel_hits": 40,
-      "evidence": [
-        "GHSA-q8hw-4fvp-9rwv",
-        "GHSA-vmp7-252j-cwp7",
-        "GHSA-65h7-9wrw-629c",
-        "GHSA-rqfv-2mw9-78g2",
-        "GHSA-cw9w-vv67-hf73"
-      ]
-    },
-    "(?i)(auth(entication)?\\s*[:=]\\s*(False|None|null|0)\\b|verify\\s*=\\s*False)": {
-      "description": "认证绕过: 显式关闭校验",
-      "severity": "critical",
-      "owasp": "LLM07",
-      "owasp_name": "系统提示泄露 (System Prompt Leakage)",
-      "derived_from": "authentication",
-      "intel_hits": 36,
-      "evidence": [
-        "GHSA-cv3r-c5h8-f4g5",
-        "CVE-2026-58196",
-        "CVE-2026-59971",
-        "CVE-2026-55837",
-        "GHSA-h8m9-jgf8-vwvp"
-      ]
-    },
-    "(?i)(session|token)\\s*[:=]\\s*['\\\"][^'\\\"]{0,8}['\\\"]": {
-      "description": "会话安全: 会话标识过短或硬编码",
-      "severity": "high",
-      "owasp": "LLM07",
-      "owasp_name": "系统提示泄露 (System Prompt Leakage)",
-      "derived_from": "session",
-      "intel_hits": 35,
-      "evidence": [
-        "GHSA-5648-rgj9-v224",
-        "CVE-2026-54561",
-        "GHSA-p78m-89r6-pgf7",
-        "GHSA-hw8v-xxg5-vvvx",
-        "GHSA-jmc6-2wr8-h3wj"
-      ]
-    },
-    "(?i)(\\.\\./){2,}|(%2e%2e%2f)": {
-      "description": "路径遍历: 越权访问上级目录",
-      "severity": "high",
-      "owasp": "LLM06",
-      "owasp_name": "过度代理权限 (Excessive Agency)",
-      "derived_from": "path traversal",
-      "intel_hits": 22,
-      "evidence": [
-        "GHSA-8wqc-v2q8-vff2",
-        "GHSA-8mcc-hrx5-hvxc",
-        "GHSA-p4rw-rvv2-7xwr",
-        "GHSA-f833-7jw8-xwrv",
-        "GHSA-x8wg-4xgc-vr54"
-      ]
     }
   },
   "owasp_distribution": {
+    "LLM07": 3,
     "LLM05": 3,
-    "LLM06": 2,
-    "LLM07": 3
+    "LLM06": 2
   },
-  "total_rules": 102
+  "total_rules": 157
 }

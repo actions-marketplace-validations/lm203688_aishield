@@ -4,17 +4,17 @@
     "last_deploy_verify": "success",
     "deploy_run_id": "33487836807",
     "_source": "self-heal-closed-loop",
-    "_ts": "2026-09-25T21:41:40.841599+00:00",
+    "_ts": "2026-10-20T21:44:16.357707+00:00",
     "probe": "success",
     "repair": "skipped",
     "test": "skipped",
     "verify": "skipped",
     "degraded_detected": "false",
-    "run_id": "36192888868"
+    "run_id": "39502716213"
   },
   "history": [
     {
-      "ts": "2026-09-13T16:28:57.301659+00:00",
+      "ts": "2026-10-03T21:29:50.526353+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -24,11 +24,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "34768687918"
+        "run_id": "37155250339"
       }
     },
     {
-      "ts": "2026-09-13T20:57:45.777006+00:00",
+      "ts": "2026-10-04T06:03:50.096678+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -38,11 +38,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "34782339727"
+        "run_id": "37181679262"
       }
     },
     {
-      "ts": "2026-09-14T05:09:12.408582+00:00",
+      "ts": "2026-10-04T12:34:41.478795+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -52,11 +52,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "34808549930"
+        "run_id": "37202570449"
       }
     },
     {
-      "ts": "2026-09-14T13:04:02.248505+00:00",
+      "ts": "2026-10-04T21:40:16.762169+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -66,11 +66,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "34846912133"
+        "run_id": "37237003725"
       }
     },
     {
-      "ts": "2026-09-14T21:55:11.940233+00:00",
+      "ts": "2026-10-05T05:55:52.701637+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -80,11 +80,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "34901380203"
+        "run_id": "37269934471"
       }
     },
     {
-      "ts": "2026-09-15T05:03:26.941457+00:00",
+      "ts": "2026-10-05T15:00:12.438432+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -94,11 +94,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "34931193620"
+        "run_id": "37329231533"
       }
     },
     {
-      "ts": "2026-09-15T11:55:30.080943+00:00",
+      "ts": "2026-10-06T00:10:45.532220+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -108,11 +108,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "34965850358"
+        "run_id": "37392577623"
       }
     },
     {
-      "ts": "2026-09-15T17:09:29.439827+00:00",
+      "ts": "2026-10-06T06:34:16.495668+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -122,11 +122,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "34999448612"
+        "run_id": "37424443011"
       }
     },
     {
-      "ts": "2026-09-15T21:31:48.246915+00:00",
+      "ts": "2026-10-06T18:29:39.287183+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -136,11 +136,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35026101398"
+        "run_id": "37511685689"
       }
     },
     {
-      "ts": "2026-09-16T04:59:14.593321+00:00",
+      "ts": "2026-10-07T06:12:30.106785+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -150,11 +150,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35057697579"
+        "run_id": "37580228428"
       }
     },
     {
-      "ts": "2026-09-16T11:50:18.107907+00:00",
+      "ts": "2026-10-07T13:38:16.940708+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -164,11 +164,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35092437417"
+        "run_id": "37630033932"
       }
     },
     {
-      "ts": "2026-09-16T17:09:15.402522+00:00",
+      "ts": "2026-10-07T23:12:30.267362+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -178,11 +178,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35126355164"
+        "run_id": "37700873581"
       }
     },
     {
-      "ts": "2026-09-16T21:27:07.792830+00:00",
+      "ts": "2026-10-08T06:20:12.204781+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -192,11 +192,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35152424644"
+        "run_id": "37737006218"
       }
     },
     {
-      "ts": "2026-09-17T05:01:29.827453+00:00",
+      "ts": "2026-10-08T13:47:47.408713+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -206,67 +206,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35184101832"
+        "run_id": "37787140723"
       }
     },
     {
-      "ts": "2026-09-17T12:04:35.004512+00:00",
-      "source": "self-heal-closed-loop",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "33487836807",
-        "probe": "success",
-        "repair": "success",
-        "test": "success",
-        "verify": "failure",
-        "degraded_detected": "true",
-        "run_id": "35218071782"
-      }
-    },
-    {
-      "ts": "2026-09-17T17:19:52.828294+00:00",
-      "source": "self-heal-closed-loop",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "33487836807",
-        "probe": "success",
-        "repair": "success",
-        "test": "success",
-        "verify": "failure",
-        "degraded_detected": "true",
-        "run_id": "35250963211"
-      }
-    },
-    {
-      "ts": "2026-09-17T21:40:49.076731+00:00",
-      "source": "self-heal-closed-loop",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "33487836807",
-        "probe": "success",
-        "repair": "success",
-        "test": "success",
-        "verify": "failure",
-        "degraded_detected": "true",
-        "run_id": "35277111476"
-      }
-    },
-    {
-      "ts": "2026-09-18T01:15:11.067362+00:00",
-      "source": "self-heal-closed-loop",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "33487836807",
-        "probe": "success",
-        "repair": "failure",
-        "test": "skipped",
-        "verify": "skipped",
-        "degraded_detected": "true",
-        "run_id": "35293760628"
-      }
-    },
-    {
-      "ts": "2026-09-18T01:40:02.742301+00:00",
+      "ts": "2026-10-08T23:27:39.517862+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -276,11 +220,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35296226306"
+        "run_id": "37859526616"
       }
     },
     {
-      "ts": "2026-09-18T04:54:39.139259+00:00",
+      "ts": "2026-10-09T06:22:22.269160+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -290,11 +234,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35308742243"
+        "run_id": "37893152588"
       }
     },
     {
-      "ts": "2026-09-18T11:29:27.137247+00:00",
+      "ts": "2026-10-09T13:35:05.153938+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -304,11 +248,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35339857630"
+        "run_id": "37937837793"
       }
     },
     {
-      "ts": "2026-09-18T16:34:08.393080+00:00",
+      "ts": "2026-10-09T22:45:42.369435+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -318,11 +262,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35369209513"
+        "run_id": "38000914494"
       }
     },
     {
-      "ts": "2026-09-18T21:01:15.919633+00:00",
+      "ts": "2026-10-10T06:03:52.118836+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -332,11 +276,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35394532084"
+        "run_id": "38029618265"
       }
     },
     {
-      "ts": "2026-09-19T04:46:21.034060+00:00",
+      "ts": "2026-10-10T12:44:51.365669+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -346,11 +290,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35422175052"
+        "run_id": "38053076617"
       }
     },
     {
-      "ts": "2026-09-19T11:13:29.093855+00:00",
+      "ts": "2026-10-10T21:52:57.799221+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -360,11 +304,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35439507281"
+        "run_id": "38089292752"
       }
     },
     {
-      "ts": "2026-09-19T15:58:18.152236+00:00",
+      "ts": "2026-10-11T06:01:44.923786+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -374,11 +318,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35453437579"
+        "run_id": "38116695934"
       }
     },
     {
-      "ts": "2026-09-19T20:51:09.708885+00:00",
+      "ts": "2026-10-11T13:07:59.008070+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -388,11 +332,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35468637677"
+        "run_id": "38141939459"
       }
     },
     {
-      "ts": "2026-09-20T05:03:20.216334+00:00",
+      "ts": "2026-10-11T22:08:59.495327+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -402,11 +346,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35490678965"
+        "run_id": "38179229693"
       }
     },
     {
-      "ts": "2026-09-20T11:37:37.620334+00:00",
+      "ts": "2026-10-12T06:12:10.288670+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -416,11 +360,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35508347329"
+        "run_id": "38211357180"
       }
     },
     {
-      "ts": "2026-09-20T16:18:20.598755+00:00",
+      "ts": "2026-10-12T15:51:54.665308+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -430,11 +374,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35522264832"
+        "run_id": "38272664867"
       }
     },
     {
-      "ts": "2026-09-20T20:56:13.790375+00:00",
+      "ts": "2026-10-13T00:51:44.399326+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -444,11 +388,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35537098955"
+        "run_id": "38329295626"
       }
     },
     {
-      "ts": "2026-09-21T05:09:24.314467+00:00",
+      "ts": "2026-10-13T14:24:56.206397+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -458,11 +402,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35563512779"
+        "run_id": "38413091452"
       }
     },
     {
-      "ts": "2026-09-21T13:02:41.136892+00:00",
+      "ts": "2026-10-13T22:56:18.706615+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -472,11 +416,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35603044404"
+        "run_id": "38481030406"
       }
     },
     {
-      "ts": "2026-09-21T22:04:24.725647+00:00",
+      "ts": "2026-10-14T05:04:27.567820+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -486,11 +430,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35660696530"
+        "run_id": "38514665061"
       }
     },
     {
-      "ts": "2026-09-22T05:10:28.748259+00:00",
+      "ts": "2026-10-14T12:08:30.209042+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -500,11 +444,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35689650908"
+        "run_id": "38561555442"
       }
     },
     {
-      "ts": "2026-09-22T11:52:38.016832+00:00",
+      "ts": "2026-10-14T17:22:22.902928+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -514,11 +458,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35723871609"
+        "run_id": "38606049932"
       }
     },
     {
-      "ts": "2026-09-22T17:04:46.937358+00:00",
+      "ts": "2026-10-14T21:49:22.537619+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -528,11 +472,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35758297250"
+        "run_id": "38643136200"
       }
     },
     {
-      "ts": "2026-09-22T21:29:58.705274+00:00",
+      "ts": "2026-10-15T04:53:53.769494+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -542,11 +486,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35786962229"
+        "run_id": "38683852516"
       }
     },
     {
-      "ts": "2026-09-23T04:54:47.692763+00:00",
+      "ts": "2026-10-15T11:45:10.310719+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -556,11 +500,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35820234863"
+        "run_id": "38729526361"
       }
     },
     {
-      "ts": "2026-09-23T11:51:56.730643+00:00",
+      "ts": "2026-10-15T17:11:41.313969+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -570,11 +514,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35856980959"
+        "run_id": "38775226075"
       }
     },
     {
-      "ts": "2026-09-23T17:17:04.256049+00:00",
+      "ts": "2026-10-17T04:42:09.124814+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -584,11 +528,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35894427733"
+        "run_id": "39003528885"
       }
     },
     {
-      "ts": "2026-09-23T21:36:20.382894+00:00",
+      "ts": "2026-10-17T10:58:46.485154+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -598,11 +542,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35923437546"
+        "run_id": "39026914384"
       }
     },
     {
-      "ts": "2026-09-24T05:04:35.751165+00:00",
+      "ts": "2026-10-17T15:45:03.326070+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -612,11 +556,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35958327131"
+        "run_id": "39046388277"
       }
     },
     {
-      "ts": "2026-09-24T11:59:14.720476+00:00",
+      "ts": "2026-10-17T20:45:06.254304+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -626,11 +570,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "35996200909"
+        "run_id": "39068014316"
       }
     },
     {
-      "ts": "2026-09-24T17:22:00.324786+00:00",
+      "ts": "2026-10-18T04:47:34.638668+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -640,11 +584,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "36033749222"
+        "run_id": "39098298756"
       }
     },
     {
-      "ts": "2026-09-24T21:37:26.159382+00:00",
+      "ts": "2026-10-18T15:59:48.158065+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -654,11 +598,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "36062613765"
+        "run_id": "39142947132"
       }
     },
     {
-      "ts": "2026-09-25T05:07:02.172923+00:00",
+      "ts": "2026-10-18T20:54:46.801594+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -668,11 +612,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "36097183157"
+        "run_id": "39165443167"
       }
     },
     {
-      "ts": "2026-09-25T12:00:52.306135+00:00",
+      "ts": "2026-10-19T04:56:19.769721+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -682,11 +626,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "36132437667"
+        "run_id": "39201946105"
       }
     },
     {
-      "ts": "2026-09-25T17:21:00.941055+00:00",
+      "ts": "2026-10-19T13:40:30.543675+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -696,11 +640,11 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "36166525167"
+        "run_id": "39262105274"
       }
     },
     {
-      "ts": "2026-09-25T21:41:40.841614+00:00",
+      "ts": "2026-10-19T22:29:53.350461+00:00",
       "source": "self-heal-closed-loop",
       "state": {
         "last_deploy_verify": "success",
@@ -710,10 +654,66 @@
         "test": "skipped",
         "verify": "skipped",
         "degraded_detected": "false",
-        "run_id": "36192888868"
+        "run_id": "39335323911"
+      }
+    },
+    {
+      "ts": "2026-10-20T05:01:47.686654+00:00",
+      "source": "self-heal-closed-loop",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "33487836807",
+        "probe": "success",
+        "repair": "skipped",
+        "test": "skipped",
+        "verify": "skipped",
+        "degraded_detected": "false",
+        "run_id": "39372662223"
+      }
+    },
+    {
+      "ts": "2026-10-20T11:52:12.841855+00:00",
+      "source": "self-heal-closed-loop",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "33487836807",
+        "probe": "success",
+        "repair": "skipped",
+        "test": "skipped",
+        "verify": "skipped",
+        "degraded_detected": "false",
+        "run_id": "39417999056"
+      }
+    },
+    {
+      "ts": "2026-10-20T17:21:55.424436+00:00",
+      "source": "self-heal-closed-loop",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "33487836807",
+        "probe": "success",
+        "repair": "skipped",
+        "test": "skipped",
+        "verify": "skipped",
+        "degraded_detected": "false",
+        "run_id": "39465372689"
+      }
+    },
+    {
+      "ts": "2026-10-20T21:44:16.357728+00:00",
+      "source": "self-heal-closed-loop",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "33487836807",
+        "probe": "success",
+        "repair": "skipped",
+        "test": "skipped",
+        "verify": "skipped",
+        "degraded_detected": "false",
+        "run_id": "39502716213"
       }
     }
   ],
-  "updated": "2026-09-25T21:41:40.841619+00:00",
+  "updated": "2026-10-20T21:44:16.357733+00:00",
   "desc": "自愈闭环执行结果（修复/测试/部署/验证）"
 }

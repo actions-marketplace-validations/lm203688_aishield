@@ -2,163 +2,11 @@
   "domain": "deploy",
   "current": {
     "last_deploy_verify": "success",
-    "deploy_run_id": "35808270922",
+    "deploy_run_id": "38697603126",
     "_source": "deploy-server",
-    "_ts": "2026-09-23T01:57:34.196591+00:00"
+    "_ts": "2026-10-15T07:24:56.775058+00:00"
   },
   "history": [
-    {
-      "ts": "2026-09-05T07:41:58.775748+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "33953076548"
-      }
-    },
-    {
-      "ts": "2026-09-05T09:40:50.634103+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "33958415876"
-      }
-    },
-    {
-      "ts": "2026-09-06T07:55:42.242907+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34020291687"
-      }
-    },
-    {
-      "ts": "2026-09-06T08:49:29.210484+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34022696367"
-      }
-    },
-    {
-      "ts": "2026-09-07T08:18:00.654340+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "failure",
-        "deploy_run_id": "34099499303"
-      }
-    },
-    {
-      "ts": "2026-09-07T14:25:39.349084+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34132457760"
-      }
-    },
-    {
-      "ts": "2026-09-08T00:44:44.199090+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34174245379"
-      }
-    },
-    {
-      "ts": "2026-09-08T08:13:24.543978+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34202323700"
-      }
-    },
-    {
-      "ts": "2026-09-09T08:13:50.294539+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34327240939"
-      }
-    },
-    {
-      "ts": "2026-09-10T08:12:31.449775+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34453262270"
-      }
-    },
-    {
-      "ts": "2026-09-11T08:09:05.312482+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34577017888"
-      }
-    },
-    {
-      "ts": "2026-09-12T08:00:47.003661+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34681862950"
-      }
-    },
-    {
-      "ts": "2026-09-13T08:24:38.669843+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34747227912"
-      }
-    },
-    {
-      "ts": "2026-09-14T08:58:23.725751+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34824795369"
-      }
-    },
-    {
-      "ts": "2026-09-15T08:47:58.333479+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "34947993345"
-      }
-    },
-    {
-      "ts": "2026-09-16T08:40:11.742724+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "35074309424"
-      }
-    },
-    {
-      "ts": "2026-09-17T08:47:04.839309+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "failure",
-        "deploy_run_id": "35200591764"
-      }
-    },
-    {
-      "ts": "2026-09-18T01:17:44.582787+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "failure",
-        "deploy_run_id": "35294298591"
-      }
-    },
-    {
-      "ts": "2026-09-18T01:32:41.834141+00:00",
-      "source": "deploy-server",
-      "state": {
-        "last_deploy_verify": "success",
-        "deploy_run_id": "35295642201"
-      }
-    },
     {
       "ts": "2026-09-18T08:23:26.292642+00:00",
       "source": "deploy-server",
@@ -246,8 +94,320 @@
         "last_deploy_verify": "success",
         "deploy_run_id": "35808270922"
       }
+    },
+    {
+      "ts": "2026-09-26T01:10:28.636724+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "36207341754"
+      }
+    },
+    {
+      "ts": "2026-09-26T01:17:31.943357+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "36207626460"
+      }
+    },
+    {
+      "ts": "2026-09-26T08:42:42.077964+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "36230084239"
+      }
+    },
+    {
+      "ts": "2026-09-27T09:20:57.098151+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "36308596083"
+      }
+    },
+    {
+      "ts": "2026-09-28T09:48:59.375227+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "36405087188"
+      }
+    },
+    {
+      "ts": "2026-09-30T02:40:30.620234+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "36660663534"
+      }
+    },
+    {
+      "ts": "2026-10-02T04:13:44.709177+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "36963370260"
+      }
+    },
+    {
+      "ts": "2026-10-02T04:30:15.817537+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "36964452182"
+      }
+    },
+    {
+      "ts": "2026-10-02T09:50:01.236393+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "36991260117"
+      }
+    },
+    {
+      "ts": "2026-10-02T15:57:24.960639+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37029669297"
+      }
+    },
+    {
+      "ts": "2026-10-03T08:11:21.967148+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37108585394"
+      }
+    },
+    {
+      "ts": "2026-10-03T08:37:19.222758+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37110007940"
+      }
+    },
+    {
+      "ts": "2026-10-03T09:17:16.889719+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37111878629"
+      }
+    },
+    {
+      "ts": "2026-10-03T15:45:09.538157+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37133763317"
+      }
+    },
+    {
+      "ts": "2026-10-03T22:58:29.543023+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37160158616"
+      }
+    },
+    {
+      "ts": "2026-10-05T02:15:36.270178+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37254487989"
+      }
+    },
+    {
+      "ts": "2026-10-05T02:56:04.859582+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37257217675"
+      }
+    },
+    {
+      "ts": "2026-10-05T03:14:15.637571+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "failure",
+        "deploy_run_id": "37258522404"
+      }
+    },
+    {
+      "ts": "2026-10-05T03:16:53.750950+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "failure",
+        "deploy_run_id": "37258726050"
+      }
+    },
+    {
+      "ts": "2026-10-05T03:23:24.957966+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37259167789"
+      }
+    },
+    {
+      "ts": "2026-10-05T14:18:06.181071+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37322422506"
+      }
+    },
+    {
+      "ts": "2026-10-05T16:24:30.551537+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37338172156"
+      }
+    },
+    {
+      "ts": "2026-10-06T10:30:04.728434+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37448252930"
+      }
+    },
+    {
+      "ts": "2026-10-06T15:32:21.329942+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37486187675"
+      }
+    },
+    {
+      "ts": "2026-10-06T15:46:48.783815+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37488987874"
+      }
+    },
+    {
+      "ts": "2026-10-07T10:28:17.955370+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37605749305"
+      }
+    },
+    {
+      "ts": "2026-10-08T10:47:14.958609+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37763875311"
+      }
+    },
+    {
+      "ts": "2026-10-09T10:40:25.181824+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "37917825589"
+      }
+    },
+    {
+      "ts": "2026-10-10T09:58:07.714002+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38042545223"
+      }
+    },
+    {
+      "ts": "2026-10-11T10:06:59.155695+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38130147770"
+      }
+    },
+    {
+      "ts": "2026-10-12T10:51:46.057732+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38238015040"
+      }
+    },
+    {
+      "ts": "2026-10-13T10:40:01.409918+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38383787357"
+      }
+    },
+    {
+      "ts": "2026-10-14T08:49:30.762021+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38536550027"
+      }
+    },
+    {
+      "ts": "2026-10-15T00:20:57.885589+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38659365555"
+      }
+    },
+    {
+      "ts": "2026-10-15T00:26:06.257459+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38659881459"
+      }
+    },
+    {
+      "ts": "2026-10-15T00:34:20.401661+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38660572321"
+      }
+    },
+    {
+      "ts": "2026-10-15T01:22:26.370698+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38665058323"
+      }
+    },
+    {
+      "ts": "2026-10-15T07:07:42.512701+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38696164313"
+      }
+    },
+    {
+      "ts": "2026-10-15T07:24:56.775071+00:00",
+      "source": "deploy-server",
+      "state": {
+        "last_deploy_verify": "success",
+        "deploy_run_id": "38697603126"
+      }
     }
   ],
-  "updated": "2026-09-23T01:57:34.196610+00:00",
+  "updated": "2026-10-15T07:24:56.775075+00:00",
   "desc": "部署与上线验证结果（deploy-server 独占写入）"
 }

@@ -57,19 +57,64 @@ def _default_policy():
         "deny": {},          # server -> {"tools": [...] | "*"}
         "incidents": {},     # server -> {"count": n, "last": iso, "events": [...]}
         "incident_threshold": DEFAULT_INCIDENT_THRESHOLD,
+        # L2 策略贯通：server -> {"source_pack", "runtime", "bound_at", "strict_runtime"}
+        # 由 eco/policy_bridge.py 编译写入；扫描期 pack 的 excluded_categories 在此生效。
+        "packs": {},         # server -> 绑定的 policy pack 及其运行时投影
         "updated_at": _now_iso(),
     }
 
 
+# 策略的合法字段名。文件里一个都不含 ⇒ 无论 JSON 是否可解析，都是垃圾策略。
+_POLICY_KNOWN_KEYS = frozenset({
+    "default_deny", "killed", "allow", "deny", "incidents",
+    "incident_threshold", "packs", "updated_at",
+})
+_POLICY_BOOL_FIELDS = ("default_deny",)
+_POLICY_DICT_FIELDS = ("killed", "allow", "deny", "incidents", "packs")
+_POLICY_INT_FIELDS = ("incident_threshold",)
+
+
+def _validate_policy_shape(data):
+    """策略结构校验。返回 (data, None) 合法 或 (None, 原因) 损坏。
+
+    三道判据：① 根必须是 object；② 至少含一个可识别字段
+    （空 dict / 全垃圾键 ⇒ 拒绝）；③ 出现了的关键字段类型必须对
+    （bool/int 要真身，注意 bool 是 int 的子类，int 字段须显式排除 bool）。
+    """
+    if not isinstance(data, dict):
+        return None, "policy root must be an object"
+    if not any(k in _POLICY_KNOWN_KEYS for k in data):
+        return None, "policy has no recognizable fields"
+    for k in _POLICY_BOOL_FIELDS:
+        if k in data and not isinstance(data[k], bool):
+            return None, "policy field %r must be a boolean" % k
+    for k in _POLICY_DICT_FIELDS:
+        if k in data and not isinstance(data[k], dict):
+            return None, "policy field %r must be an object" % k
+    for k in _POLICY_INT_FIELDS:
+        v = data.get(k)
+        if k in data and (not isinstance(v, int) or isinstance(v, bool)):
+            return None, "policy field %r must be an integer" % k
+    return data, None
+
+
 def _load_policy():
-    """读策略。文件损坏时返回 fail-closed 策略（default_deny=True），绝不放行。"""
+    """读策略。文件损坏时返回 fail-closed 策略（default_deny=True），绝不放行。
+
+    "损坏"不只是字节不可解析：合法 JSON 但语义空洞（一个可识别字段都没有、
+    或字段类型错误）同样必须 fail-closed。CI 上 Hypothesis 曾用
+    ``{"":"","":0,"":""}`` 抓到旧漏洞——它能通过 json.load 与
+    ``isinstance(dict)``，于是 default_deny 落回默认 False、整份策略
+    放行一切。结构校验（_validate_policy_shape）补上这一类输入。
+    """
     if not os.path.exists(POLICY_FILE):
         return _default_policy(), True
     try:
         with open(POLICY_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if not isinstance(data, dict):
-            raise ValueError("policy root must be an object")
+        data, err = _validate_policy_shape(data)
+        if err is not None:
+            raise ValueError(err)
         base = _default_policy()
         base.update(data)
         return base, True
@@ -228,13 +273,19 @@ class BehaviorMonitor:
     def __init__(self, path=None, window_sec=BEHAVIOR_WINDOW_SEC,
                  rate_max=BEHAVIOR_RATE_MAX, denial_max=BEHAVIOR_DENIAL_MAX,
                  escalate=None):
-        self.path = path or _behavior_path()
+        self._path_override = path
         self.window_sec = window_sec
         self.rate_max = rate_max
         self.denial_max = denial_max
         # escalate(server, severity, detail) —— 命中异常时的"动作"钩子；
         # 默认 None（只审计不升级），闭环保守，避免监控本身误伤。
         self.escalate = escalate
+
+    @property
+    def path(self):
+        """惰性解析：与 AttestationStream.path 同因（import 时固化的路径会让
+        测试对 AUDIT_LOG 的替换失效，把行为状态写进真实 api/data/）。"""
+        return self._path_override or _behavior_path()
 
     # ── 持久化（原子写） ──
     def _load(self):
@@ -356,6 +407,118 @@ def _matches(entry, tool):
     return False
 
 
+_SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+
+
+def _cat_match(category: str, patterns) -> bool:
+    """类别匹配（精确 + 前缀）。patterns 为空时永不命中。
+
+    前缀匹配让 pack 里的「排除 ASI 整个族」在运行时成立：ASI03 命中 ASI01。
+    """
+    cat = (category or "").strip().upper()
+    if not cat:
+        return False
+    try:
+        pats = list(patterns or [])
+    except TypeError:
+        pats = []
+    if not pats:
+        return False
+    if cat in pats:
+        return True
+    for p in pats:
+        p = str(p or "").strip().upper()
+        if p and cat.startswith(p.rstrip("*")):
+            return True
+    return False
+
+
+def _pack_verdict(server: str, policy: dict, context=None) -> dict:
+    """评估本次调用是否被已绑定的 policy pack 拦下。
+
+    不拦时返回观察标记（schema 见下），放行判定不受任何影响 ——
+    表外未知类别一律放行，绝不因为 pack 没覆盖就拒。
+    """
+    bound = (policy.get("packs") or {}).get(server) or {}
+    if not bound:
+        return {}
+    rt = bound.get("runtime") or {}
+    deny_cats = rt.get("deny_categories") or []
+    allow_cats = rt.get("allow_categories") or []
+    ctx = context or {}
+    cat = str(ctx.get("category") or "").strip().upper()
+
+    if deny_cats and cat and _cat_match(cat, deny_cats):
+        return {
+            "decision": DECISION_DENY,
+            "reason": f"命中 policy pack「{bound.get('source_pack', '?')}」排除的类别 {cat}",
+            "policy_hit": "pack_excluded_category",
+            "source_pack": bound.get("source_pack"),
+        }
+
+    obs = {"source_pack": bound.get("source_pack"),
+           "strictness": rt.get("strictness"),
+           "severity_floor": rt.get("severity_floor")}
+    sev = str(ctx.get("severity") or "").strip().lower()
+    floor = str(rt.get("severity_floor") or "").strip().lower()
+    if sev in _SEVERITY_RANK and floor in _SEVERITY_RANK:
+        if _SEVERITY_RANK[sev] < _SEVERITY_RANK[floor]:
+            obs["below_severity_floor"] = True
+    if cat and allow_cats and not _cat_match(cat, allow_cats):
+        obs["unlisted_category"] = True
+    return obs
+
+
+def bind_pack(server: str, pack_name: str, strict_runtime: bool = False) -> dict:
+    """把一个扫描期 policy pack 绑定到某 server 的运行时网关（L2 策略贯通）。
+
+    绑定后：pack 的 excluded_categories 在运行时产生**真拒绝**，
+    required_categories 产生观察标记，severity_min 成为审计阈值。
+    返回编译产物（含 rationale），调用方可直接呈现给运维。
+
+    策略损坏（加载失败）时抛 RuntimeError —— 此时按 fail-closed 收紧，
+    但拒绝在损坏状态下写入归属是危险的，必须先修策略。
+    """
+    from eco import policy_bridge  # noqa: PLC0415（延迟导入，运行时热路径不背扫描期依赖）
+
+    compiled = policy_bridge.compile_pack(pack_name, strict_runtime=bool(strict_runtime))
+    policy, ok = _load_policy()
+    if not ok:
+        raise RuntimeError("策略文件损坏且已按 fail-closed 收紧；请先修复策略再绑定 pack")
+    policy.setdefault("packs", {})
+    policy["packs"][(server or "").strip()] = {
+        "source_pack": compiled["source_pack"],
+        "runtime": compiled["runtime"],
+        "rationale": compiled["rationale"],
+        "strict_runtime": bool(strict_runtime),
+        "bound_at": _now_iso(),
+    }
+    _save_policy(policy)
+    return compiled
+
+
+def unbind_pack(server: str) -> bool:
+    """解绑某个 server 的 policy pack。解绑后回到纯默认运行时行为。"""
+    policy, ok = _load_policy()
+    if not ok:
+        return False
+    packs = policy.get("packs") or {}
+    server = (server or "").strip()
+    if server not in packs:
+        return False
+    del packs[server]
+    policy["packs"] = packs
+    _save_policy(policy)
+    return True
+
+
+def bound_pack(server: str) -> dict | None:
+    """查某个 server 当前绑定的 pack 及其运行时投影。未绑定返回 None。"""
+    policy, _ = _load_policy()
+    ent = (policy.get("packs") or {}).get((server or "").strip())
+    return ent or None
+
+
 class RuntimeGovernor:
     """运行时治理网关。evaluate() 是唯一的准入判定入口。"""
 
@@ -375,7 +538,9 @@ class RuntimeGovernor:
         def _result(decision, reason, policy_hit):
             res = {"decision": decision, "allowed": decision == DECISION_ALLOW,
                    "server": server, "tool": tool, "reason": reason,
-                   "policy_hit": policy_hit, "ts": _now_iso()}
+                   "policy_hit": policy_hit, "ts": _now_iso(),
+                   # 策略贯通信息：未绑 pack 时为空 dict（保持键一致，消费方不必判存在）
+                   "pack": {}}
             if not ok:
                 res["policy_load_error"] = True
             if log:
@@ -388,6 +553,12 @@ class RuntimeGovernor:
                         _default_behavior.observe(server, tool, decision)
                     except Exception:
                         pass
+                # 持续证明流（Program C）：每 N 次判定签一次运行时快照。
+                # 与行为监控同纪律：证明流故障绝不影响放行判定本身。
+                try:
+                    _default_attest.snapshot()
+                except Exception:
+                    pass
             return res
 
         if not server:
@@ -410,10 +581,19 @@ class RuntimeGovernor:
         if server in allow and _matches(allow[server], tool):
             return _result(DECISION_ALLOW, "命中放行规则", "allow_list")
 
-        # 4) 兜底：fail-closed 模式下未知实体一律拒绝
+        # 4) policy pack 贯通（L2）：扫描期 pack 的 excluded_categories → 运行时真拒绝。
+        #    未绑 pack 的 server 在这里原样继续，行为与贯通前完全一致（不误伤存量）。
+        pack_ctx = _pack_verdict(server, policy, context)
+        if pack_ctx.get("decision") == DECISION_DENY:
+            return _result(DECISION_DENY, pack_ctx["reason"], pack_ctx["policy_hit"])
+
+        # 5) 兜底：fail-closed 模式下未知实体一律拒绝
         if policy.get("default_deny"):
             return _result(DECISION_DENY, "未在放行名单内（fail-closed 默认拒绝）", "default_deny")
-        return _result(DECISION_ALLOW, "默认放行（未开启 fail-closed）", "default_allow")
+        res = _result(DECISION_ALLOW, "默认放行（未开启 fail-closed）", "default_allow")
+        if pack_ctx:
+            res["pack"] = pack_ctx
+        return res
 
     # ── kill switch ──
     def kill(self, server, reason="manual kill switch"):
@@ -547,11 +727,277 @@ class RuntimeGovernor:
         }
 
 
+# ══════════════════════════════════════════════
+#  持续证明流（Program C — RIL）：流式鉴证
+# ══════════════════════════════════════════════
+#
+# 决策网关回答"这次调用允许吗"（点），行为监控回答"模式正常吗"（线），
+# 持续证明流回答"**此刻的整个运行时状态可被第三方验证吗**"（面）。
+#
+# 把 docs 蓝图 §3 Program C 的"连续证明（continuous attestation）流"
+# 落地：每 N 次准入判定（或强制触发）对运行时状态签一次名 ——
+#   策略指纹 + 审计链头 + 行为健康 + 熔断数
+# 签名密钥即 verifiable_identity 的 active Ed25519 密钥，与 JWKS 对外
+# 发布的同一把：第三方拉一次 JWKS（或从签名者 did:key 直接解出公钥）
+# 就能离线验证任一快照，无需信任本服务在线。
+#
+# 缺 cryptography 时按设计降级 HMAC，并诚实标注
+# third_party_verifiable=False —— 宁可不可验，也不假装可验。
+
+ATTEST_EVERY_EVALUATIONS = 25   # 每 N 次判定签一次运行时快照
+
+
+def _attest_path():
+    """与审计日志同目录 —— 测试替换 AUDIT_LOG 时自动隔离，不碰真实数据。"""
+    return os.path.join(os.path.dirname(AUDIT_LOG), "runtime_attestations.jsonl")
+
+
+class AttestationStream:
+    """流式证明：对运行时状态拍签名快照，追加进哈希链日志。"""
+
+    def __init__(self, path=None, every=ATTEST_EVERY_EVALUATIONS, key_resolver=None):
+        self._path_override = path
+        self.every = max(1, int(every))
+        self._counter = 0
+        # key_resolver(kid) -> key dict：验证时按 kid 找公钥的回调。
+        # 生产默认走 verifiable_identity 密钥环（含 deprecated，旧快照仍可验）；
+        # 测试可注入，避免碰真实 api/data。
+        self.key_resolver = key_resolver
+
+    @property
+    def path(self):
+        """路径**每次访问都重新解析**，不是 import 时固化。
+
+        2026-10-15 全量套件实测：`_default_attest = AttestationStream()` 在
+        import 时就把路径钉成真实 api/data/runtime_attestations.jsonl，之后
+        测试替换 rg.AUDIT_LOG 对单例无效 —— test_invariant_property 的
+        Hypothesis 循环跑满 50 次判定，快照写进了真实数据文件（测试污染）。
+        改为惰性解析后，"测试替换 AUDIT_LOG 即隔离"的注释才真正成立。
+        """
+        return self._path_override or _attest_path()
+
+    # ── 签名者（与 JWKS 同一把密钥）──
+    def _signer(self):
+        """返回 active 签名密钥 dict；无密钥返回 None（调用方记 unsigned）。"""
+        from eco import verifiable_identity as vi
+        ring = vi.SigningKeyRing().load()
+        return ring.active()
+
+    # ── 运行时状态采集 ──
+    def _policy_digest(self):
+        try:
+            with open(POLICY_FILE, "rb") as f:
+                return _sha256(f.read().decode("utf-8", "replace"))
+        except Exception:
+            return "unreadable"
+
+    @staticmethod
+    def _audit_head_and_count():
+        """只解析末条 + 计数（不整链校验；完整校验走 verify_chain()）。"""
+        if not os.path.exists(AUDIT_LOG):
+            return 0, None
+        count = 0
+        last = None
+        try:
+            with open(AUDIT_LOG, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    count += 1
+                    last = line
+        except Exception:
+            return count, None
+        if not last:
+            return 0, None
+        try:
+            return count, json.loads(last).get("hash")
+        except Exception:
+            return count, None
+
+    def _state(self):
+        entries, head = self._audit_head_and_count()
+        try:
+            behavior = _default_behavior.status()
+        except Exception:
+            behavior = {"healthy": None, "anomaly_count": None}
+        policy, ok = _load_policy()
+        return {
+            "ts": _now_iso(),
+            "evaluations": self._counter,
+            "policy_digest": self._policy_digest(),
+            "policy_healthy": ok,
+            "audit_entries": entries,
+            "audit_head_hash": head,
+            "behavior_healthy": behavior.get("healthy"),
+            "behavior_anomaly_count": behavior.get("anomaly_count"),
+            "killed_count": len(policy.get("killed", {})),
+        }
+
+    # ── 快照签发与落盘 ──
+    def snapshot(self, force=False) -> dict | None:
+        """签一次运行时快照。非 force 时按 every 节流（返回 None 表示未到点）。"""
+        if not force:
+            self._counter += 1
+            if self._counter % self.every != 0:
+                return None
+        with _lock:
+            prev = self._last_entry()
+            seq = (prev.get("seq", 0) + 1) if prev else 1
+            prev_hash = prev.get("hash", GENESIS_HASH) if prev else GENESIS_HASH
+            payload = self._state()
+            payload["seq"] = seq
+            payload["prev_hash"] = prev_hash
+            body = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                              separators=(",", ":")).encode("utf-8")
+            entry = dict(payload)
+            entry["hash"] = _sha256(body.decode("utf-8"))
+
+            key = self._signer()
+            if key:
+                alg = str(key.get("alg") or "")
+                try:
+                    sig = _cs_sign(body, str(key.get("private_key") or ""), alg or None)
+                    entry["signature"] = sig
+                    entry["signature_alg"] = alg or "unknown"
+                    entry["signer_kid"] = _kid_of(key)
+                    # Ed25519 非对称 → 第三方可验；HMAC 对称 → 诚实标注不可验
+                    entry["third_party_verifiable"] = bool(
+                        alg and alg.lower() == "ed25519")
+                except Exception as exc:
+                    entry["signature"] = None
+                    entry["unsigned_reason"] = f"sign failed: {type(exc).__name__}"
+                    entry["third_party_verifiable"] = False
+            else:
+                entry["signature"] = None
+                entry["unsigned_reason"] = "no active signing key"
+                entry["third_party_verifiable"] = False
+
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        audit("runtime_attestation", {"seq": seq, "policy_digest": payload["policy_digest"],
+                                      "third_party_verifiable": entry["third_party_verifiable"]})
+        return entry
+
+    def _last_entry(self):
+        if not os.path.exists(self.path):
+            return None
+        last = None
+        try:
+            with open(self.path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        last = line
+        except Exception:
+            return None
+        if not last:
+            return None
+        try:
+            return json.loads(last)
+        except Exception:
+            return None
+
+    # ── 查询与验证 ──
+    def latest(self) -> dict | None:
+        return self._last_entry()
+
+    def verify(self) -> dict:
+        """校验整条证明链：hash 链连续性 + 每条签名（有签的）。"""
+        if not os.path.exists(self.path):
+            return {"valid": True, "entries": 0, "note": "证明流为空"}
+        prev_hash = GENESIS_HASH
+        expected_seq = 1
+        count = 0
+        try:
+            with open(self.path, "r", encoding="utf-8") as f:
+                for lineno, line in enumerate(f, 1):
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        entry = json.loads(line)
+                    except Exception:
+                        return {"valid": False, "entries": count, "broken_at": lineno,
+                                "reason": "JSON 解析失败"}
+                    count += 1
+                    if entry.get("seq") != expected_seq:
+                        return {"valid": False, "entries": count, "broken_at": lineno,
+                                "reason": f"序号断裂：期望 {expected_seq}，实际 {entry.get('seq')}"}
+                    if entry.get("prev_hash") != prev_hash:
+                        return {"valid": False, "entries": count, "broken_at": lineno,
+                                "reason": "prev_hash 不匹配（前序快照被篡改或删除）"}
+                    body = {k: v for k, v in entry.items()
+                            if k not in ("hash", "signature", "signature_alg",
+                                        "signer_kid", "third_party_verifiable",
+                                        "unsigned_reason")}
+                    if _sha256(json.dumps(body, ensure_ascii=False, sort_keys=True,
+                                          separators=(",", ":"))) != entry.get("hash"):
+                        return {"valid": False, "entries": count, "broken_at": lineno,
+                                "reason": "本条内容被篡改（hash 不符）"}
+                    sig = entry.get("signature")
+                    if sig:
+                        key = self._key_by_kid(entry.get("signer_kid"))
+                        if not key:
+                            return {"valid": False, "entries": count, "broken_at": lineno,
+                                    "reason": f"签名者 kid 不在密钥环: {entry.get('signer_kid')}"}
+                        raw = json.dumps(body, ensure_ascii=False, sort_keys=True,
+                                         separators=(",", ":")).encode("utf-8")
+                        if not _cs_verify(raw, sig, str(key.get("public_key") or ""),
+                                          str(key.get("alg") or "")):
+                            return {"valid": False, "entries": count, "broken_at": lineno,
+                                    "reason": "签名校验失败（快照被改写或密钥不匹配）"}
+                    prev_hash = entry["hash"]
+                    expected_seq += 1
+        except Exception as exc:
+            return {"valid": False, "entries": count, "reason": f"读取失败: {exc}"}
+        return {"valid": True, "entries": count, "head_hash": prev_hash}
+
+    def _key_by_kid(self, kid):
+        if not kid:
+            return None
+        if self.key_resolver is not None:
+            return self.key_resolver(kid)
+        from eco import verifiable_identity as vi
+        ring = vi.SigningKeyRing().load()
+        for cand in [ring.active()] + ring.deprecated():
+            if cand and _kid_of(cand) == kid:
+                return cand
+        return None
+
+    def status(self):
+        return {
+            "every_evaluations": self.every,
+            "evaluations_seen": self._counter,
+            "latest": self.latest(),
+            "chain": self.verify(),
+        }
+
+
+def _kid_of(key: dict) -> str:
+    """签名密钥的 kid（与 verifiable_identity 同口径：公钥 sha256 前 12 位）。"""
+    import hashlib as _hl
+    return _hl.sha256(str(key.get("public_key") or "").encode("ascii")).hexdigest()[:12]
+
+
+def _cs_sign(message: bytes, private_b64: str, alg=None) -> str:
+    from eco import crypto_sign as cs
+    return cs.sign(message, private_b64, alg)
+
+
+def _cs_verify(message: bytes, signature_b64: str, public_b64: str, alg: str) -> bool:
+    from eco import crypto_sign as cs
+    return cs.verify(message, signature_b64, public_b64, alg)
+
+
 # ── 模块级便捷 API ──
 _default = RuntimeGovernor()
 # 默认行为监控：只检测+审计，不自动升级（闭环保守；需要自动熔断时调
 # enable_behavior_escalation()）。escalate 钩子可在任意时刻挂上。
 _default_behavior = BehaviorMonitor()
+# 持续证明流：每 25 次判定签一次运行时快照（路径随 AUDIT_LOG 隔离）。
+_default_attest = AttestationStream()
 
 
 def evaluate(server, tool="", context=None, log=True, behavior=True):
@@ -619,6 +1065,16 @@ def set_default_deny(enabled):
 
 def status():
     return _default.status()
+
+
+def attest_now():
+    """强制签一次运行时快照（供运维/测试触发，不经节流）。"""
+    return _default_attest.snapshot(force=True)
+
+
+def attest_status():
+    """持续证明流状态：配置 + 最新快照 + 全链校验。"""
+    return _default_attest.status()
 
 
 if __name__ == "__main__":
