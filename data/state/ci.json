@@ -1,11 +1,11 @@
 {
-  "updated": "2026-10-21T00:50:43Z",
-  "run_id": "39523275343",
-  "sha": "76bc84e7a03ea2e35cc89fbbd0f9ad56c8863618",
+  "updated": "2026-10-27T09:33:21Z",
+  "run_id": "40481034547",
+  "sha": "8699939c44f34244c1376425dea8a7931ac57b46",
   "overall": "failure",
   "source": "ci.yml",
   "jobs": {
-    "workflow-lint": "failure",
+    "workflow-lint": "success",
     "distribution-gate": "failure",
     "test": "failure",
     "security-scan": "success",
